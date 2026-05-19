@@ -14,6 +14,7 @@ import {
   HueOffsetShader,
   HuePosterizeShader,
   LightSplitShader,
+  MaskFromShader,
   LumaKeyShader,
   MaskToShader,
   MontecarloShader,
@@ -92,6 +93,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "mask_to":
           shaderState = MaskToShader.getDefaultState("editorScene");
+          break;
+        case "mask_from":
+          shaderState = MaskFromShader.getDefaultState("editorScene");
           break;
         case "scramble":
           shaderState = ScrambleShader.getDefaultState("editorScene");

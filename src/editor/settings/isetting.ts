@@ -19,6 +19,7 @@ import { HUE_OFFSET_SHADER_SETTINGS } from "./shaders/hue_offset_shader_settings
 import { HUE_POSTERIZE_SHADER_SETTINGS } from "./shaders/hue_posterize_shader_settings";
 import { LIGHT_SPLIT_SHADER_SETTINGS } from "./shaders/light_split_shader_settings";
 import { LUMA_KEY_SHADER_SETTINGS } from "./shaders/luma_key_shader_settings";
+import { MASK_FROM_SHADER_SETTINGS } from "./shaders/mask_from_shader_settings.ts";
 import { MASK_TO_SHADER_SETTINGS } from "./shaders/mask_to_shader_settings";
 import { MONTECARLO_SHADER_SETTINGS } from "./shaders/montecarlo_shader_settings";
 import { NEGATIVE_SHADER_SETTINGS } from "./shaders/negative_shader_settings";
@@ -63,6 +64,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   chroma: CHROMA_SHADER_SETTINGS,
   luma_key: LUMA_KEY_SHADER_SETTINGS,
   mask_to: MASK_TO_SHADER_SETTINGS,
+  mask_from: MASK_FROM_SHADER_SETTINGS,
   scramble: SCRAMBLE_SHADER_SETTINGS,
   negative: NEGATIVE_SHADER_SETTINGS,
   crosses: CROSSES_SHADER_SETTINGS,

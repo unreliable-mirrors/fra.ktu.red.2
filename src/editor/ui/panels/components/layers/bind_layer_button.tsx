@@ -2,7 +2,6 @@ import jsx from "texsaur";
 import { DataStore, KTUComponent, LayerState } from "fra.ktu.red-component";
 import { executeCommand } from "../../../../../ktu/helpers/commands_manager";
 import { ISetting } from "../../../../settings/isetting";
-import { SetLayerFieldCommand } from "../../../../commands/layers/set_layer_field_command";
 import { SetShaderFieldCommand } from "../../../../commands/shaders/set_shader_field_command";
 
 class BindLayerButton extends KTUComponent {
