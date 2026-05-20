@@ -26,17 +26,12 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 20
 
       - name: Install dependencies
-        run: npm ci
-
-      - name: Upgrade fra.ktu.red-component to current alpha
         run: |
-          ALPHA_VERSION=$(npm view fra.ktu.red-component dist-tags.alpha)
-          echo "Using fra.ktu.red-component@$ALPHA_VERSION"
-          npm install "fra.ktu.red-component@$ALPHA_VERSION" --no-save --prefer-online
-          npm ls fra.ktu.red-component
+          npm ci
+          npm install fra.ktu.red-component@alpha --no-save
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
