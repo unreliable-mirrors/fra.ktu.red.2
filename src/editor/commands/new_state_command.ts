@@ -1,4 +1,8 @@
-import { DataStore, getStartingName } from "fra.ktu.red-component";
+import {
+  BackgroundLayer,
+  DataStore,
+  getStartingName,
+} from "fra.ktu.red-component";
 import { ICommand } from "./icommand";
 import { clearCommands, clearRedo } from "../../ktu/helpers/commands_manager";
 import { SceneState } from "fra.ktu.red-component";
@@ -13,7 +17,7 @@ export class NewStateCommand implements ICommand {
       width: 604,
       height: 1072,
       duration: 5,
-      layers: [],
+      layers: [BackgroundLayer.getDefaultState("editorScene", "black")],
       shaders: [],
       modulators: [],
       signals: [],
