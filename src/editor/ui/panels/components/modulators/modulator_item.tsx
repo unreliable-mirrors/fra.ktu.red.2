@@ -63,7 +63,11 @@ class ModulatorItem extends KTUComponent {
       DataStore.getInstance().getStore(
         "instances.editorScene.modulators",
       ) as IModulator[]
-    ).find((modulator) => modulator.id === state.id)!;
+    ).find((modulator) => modulator.id === state.id);
+    let value = 0;
+    if (modulator) {
+      value = modulator?.value ?? 0;
+    }
     const active =
       state.id === DataStore.getInstance().getStore("activeThingId")
         ? "active"
@@ -77,7 +81,7 @@ class ModulatorItem extends KTUComponent {
       });
     }
 
-    this.valueRenderer = <div>{modulator.value.toFixed(2)}</div>;
+    this.valueRenderer = <div>{value.toFixed(2)}</div>;
     return (
       <div className={`modulatorItem ${active}`}>
         <div className="header">
