@@ -84,12 +84,32 @@ class HistoryPanel extends KTUComponent {
         </div>
         {restorableSession ? (
           <div class="restore-session-row">
-            <button class="button" onclick={() => this.restoreSession()}>
+            <button class="button" onclick={() => this.handleRestoreClick()}>
               Restore Session
             </button>
             <span class="restore-session-date">{restoreSessionDate}</span>
           </div>
         ) : null}
+        <div class="confirm-modal-overlay hidden">
+          <div
+            class="confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="restore-session-modal-title"
+          >
+            <h3 id="restore-session-modal-title">Restore Session</h3>
+            <p>
+              Restoring a session will discard any unsaved changes in the
+              current scene.
+            </p>
+            <div class="confirm-modal-actions">
+              <button onclick={() => this.hideConfirmModal()}>Cancel</button>
+              <button onclick={() => this.confirmRestoreSession()}>
+                Continue
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -115,6 +135,23 @@ class HistoryPanel extends KTUComponent {
     if (canRedo()) {
       redoCommand();
     }
+  }
+
+  handleRestoreClick() {
+    this.showConfirmModal();
+  }
+
+  showConfirmModal() {
+    this.querySelector(".confirm-modal-overlay")?.classList.remove("hidden");
+  }
+
+  hideConfirmModal() {
+    this.querySelector(".confirm-modal-overlay")?.classList.add("hidden");
+  }
+
+  confirmRestoreSession() {
+    this.hideConfirmModal();
+    this.restoreSession();
   }
 
   restoreSession() {
