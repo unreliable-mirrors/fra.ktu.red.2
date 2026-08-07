@@ -1,7 +1,11 @@
 import jsx from "texsaur";
 import { KTUComponent, SceneState } from "fra.ktu.red-component";
 import { NewStateCommand } from "../../../commands/new_state_command";
-import { executeCommand } from "../../../../ktu/helpers/commands_manager";
+import {
+  canRedo,
+  canUndo,
+  executeCommand,
+} from "../../../../ktu/helpers/commands_manager";
 
 class OpenStateButton extends KTUComponent {
   constructor() {
@@ -85,7 +89,16 @@ class OpenStateButton extends KTUComponent {
   }
 
   handleClick() {
+    if (!this.hasHistoryEntries()) {
+      document.getElementById("fileOpenInput")?.click();
+      return;
+    }
+
     this.showConfirmModal();
+  }
+
+  hasHistoryEntries(): boolean {
+    return canUndo() || canRedo();
   }
 
   showConfirmModal() {

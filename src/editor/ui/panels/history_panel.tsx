@@ -138,7 +138,16 @@ class HistoryPanel extends KTUComponent {
   }
 
   handleRestoreClick() {
+    if (!this.hasHistoryEntries()) {
+      this.restoreSession();
+      return;
+    }
+
     this.showConfirmModal();
+  }
+
+  hasHistoryEntries(): boolean {
+    return canUndo() || canRedo();
   }
 
   showConfirmModal() {

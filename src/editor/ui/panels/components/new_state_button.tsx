@@ -1,6 +1,10 @@
 import jsx from "texsaur";
 import { KTUComponent } from "fra.ktu.red-component";
-import { executeCommand } from "../../../../ktu/helpers/commands_manager";
+import {
+  canRedo,
+  canUndo,
+  executeCommand,
+} from "../../../../ktu/helpers/commands_manager";
 import { NewStateCommand } from "../../../commands/new_state_command";
 import { keyboardShortcuts } from "../../../../ktu/helpers/keyboard_shortcuts";
 
@@ -10,7 +14,7 @@ class NewStateButton extends KTUComponent {
     keyboardShortcuts.register({
       key: "n",
       ctrl: true,
-      action: () => this.showConfirmModal(),
+      action: () => this.handleClick(),
       description: "New File",
     });
   }
@@ -45,7 +49,16 @@ class NewStateButton extends KTUComponent {
   }
 
   handleClick() {
+    if (!this.hasHistoryEntries()) {
+      executeCommand(new NewStateCommand());
+      return;
+    }
+
     this.showConfirmModal();
+  }
+
+  hasHistoryEntries(): boolean {
+    return canUndo() || canRedo();
   }
 
   showConfirmModal() {
