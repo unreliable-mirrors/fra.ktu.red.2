@@ -18,6 +18,12 @@ class GenericInput extends KTUComponent {
 
   render(): Element {
     const state: LayerState = this.bindingData[this.bindingKeys[0]];
+    if (!state) {
+      return <span></span>;
+    }
+
+    const signaledFields = (state as any).signaledFields ?? {};
+
     switch (this.setting.type) {
       case "color":
         return (
@@ -68,7 +74,7 @@ class GenericInput extends KTUComponent {
       case "float":
         return (
           <span>
-            {!state.signaledFields[this.setting.field] ? (
+            {!signaledFields[this.setting.field] ? (
               <input
                 type="number"
                 step="0.01"
@@ -85,7 +91,7 @@ class GenericInput extends KTUComponent {
               />
             ) : (
               <SignalHintComponent
-                signalName={state.signaledFields[this.setting.field]!}
+                signalName={signaledFields[this.setting.field]!}
               />
             )}
             <BindModulatorButtonComponent
@@ -98,7 +104,7 @@ class GenericInput extends KTUComponent {
       case "float10":
         return (
           <span>
-            {!state.signaledFields[this.setting.field] ? (
+            {!signaledFields[this.setting.field] ? (
               <input
                 type="number"
                 step="0.01"
@@ -115,7 +121,7 @@ class GenericInput extends KTUComponent {
               />
             ) : (
               <SignalHintComponent
-                signalName={state.signaledFields[this.setting.field]!}
+                signalName={signaledFields[this.setting.field]!}
               />
             )}
             <BindModulatorButtonComponent
@@ -128,7 +134,7 @@ class GenericInput extends KTUComponent {
       case "boolean":
         return (
           <span>
-            {!state.signaledFields[this.setting.field] ? (
+            {!signaledFields[this.setting.field] ? (
               <input
                 type="checkbox"
                 checked={(state as any)[this.setting.field]}
@@ -142,7 +148,7 @@ class GenericInput extends KTUComponent {
               />
             ) : (
               <SignalHintComponent
-                signalName={state.signaledFields[this.setting.field]!}
+                signalName={signaledFields[this.setting.field]!}
               />
             )}
             <BindModulatorButtonComponent
@@ -155,7 +161,7 @@ class GenericInput extends KTUComponent {
       case "bigfloat":
         return (
           <span>
-            {!state.signaledFields[this.setting.field] ? (
+            {!signaledFields[this.setting.field] ? (
               <input
                 type="number"
                 step="0.01"
@@ -171,7 +177,7 @@ class GenericInput extends KTUComponent {
               />
             ) : (
               <SignalHintComponent
-                signalName={state.signaledFields[this.setting.field]!}
+                signalName={signaledFields[this.setting.field]!}
               />
             )}
             <BindModulatorButtonComponent
@@ -184,7 +190,7 @@ class GenericInput extends KTUComponent {
       case "integer":
         return (
           <span>
-            {!state.signaledFields[this.setting.field] ? (
+            {!signaledFields[this.setting.field] ? (
               <input
                 type="number"
                 step="1"
@@ -200,7 +206,7 @@ class GenericInput extends KTUComponent {
               />
             ) : (
               <SignalHintComponent
-                signalName={state.signaledFields[this.setting.field]!}
+                signalName={signaledFields[this.setting.field]!}
               />
             )}
             <BindModulatorButtonComponent
@@ -232,9 +238,9 @@ class GenericInput extends KTUComponent {
       case "signal-only":
         return (
           <span>
-            {!state.signaledFields[this.setting.field] ? null : (
+            {!signaledFields[this.setting.field] ? null : (
               <SignalHintComponent
-                signalName={state.signaledFields[this.setting.field]!}
+                signalName={signaledFields[this.setting.field]!}
               />
             )}
             <BindModulatorButtonComponent

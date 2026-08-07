@@ -1,5 +1,7 @@
 import jsx from "texsaur";
-import { DataStore, KTUComponent, SceneState } from "fra.ktu.red-component";
+import { KTUComponent, SceneState } from "fra.ktu.red-component";
+import { NewStateCommand } from "../../../commands/new_state_command";
+import { executeCommand } from "../../../../ktu/helpers/commands_manager";
 
 class OpenStateButton extends KTUComponent {
   constructor() {
@@ -79,7 +81,7 @@ class OpenStateButton extends KTUComponent {
   receivedText(e: ProgressEvent<FileReader>) {
     const lines: string = e.target!.result as string;
     const payload = JSON.parse(lines) as SceneState;
-    DataStore.getInstance().setStore("editorScene", payload);
+    executeCommand(new NewStateCommand(payload));
   }
 
   handleClick() {

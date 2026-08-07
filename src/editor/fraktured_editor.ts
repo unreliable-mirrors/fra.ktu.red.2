@@ -21,6 +21,10 @@ export class FrakturedEditor {
   private lastDragX: number | null = null;
   private lastDragY: number | null = null;
   public constructor(canvasContainer: HTMLElement, uiContainer: HTMLElement) {
+    console.log(
+      "Initializing FrakturedEditor",
+      window.localStorage.getItem("autosavedState"),
+    );
     this.canvasContainer = canvasContainer;
     this.uiContainer = uiContainer;
     executeCommand(new NewStateCommand());

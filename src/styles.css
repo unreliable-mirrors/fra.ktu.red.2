@@ -529,6 +529,19 @@ button {
   color: #ff66ff;
 }
 
+.restore-session-date {
+  margin-left: 6px;
+  font-size: 11px;
+  color: #66ff66aa;
+}
+
+.restore-session-row {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* ── Signals Panel ────────────────────────────────────── */
 
 .signal-input {

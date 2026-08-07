@@ -1,13 +1,20 @@
 import jsx from "texsaur";
-import { KTUComponent } from "fra.ktu.red-component";
+import { KTUComponent, SceneState } from "fra.ktu.red-component";
 import {
   canRedo,
   canUndo,
   redoCommand,
   undoCommand,
+  executeCommand,
 } from "../../../ktu/helpers/commands_manager";
 import { HistoryItemComponent } from "./components/history_item";
 import { keyboardShortcuts } from "../../../ktu/helpers/keyboard_shortcuts";
+import { NewStateCommand } from "../../commands/new_state_command";
+
+type RestorableSession = {
+  sceneState: SceneState;
+  dataAt: number | null;
+};
 
 class HistoryPanel extends KTUComponent {
   constructor(props: { binding?: string }) {
@@ -35,6 +42,11 @@ class HistoryPanel extends KTUComponent {
   }
 
   render(): Element {
+    const restorableSession = this.getRestorableSession();
+    const restoreSessionDate = this.formatSessionDate(
+      restorableSession?.dataAt ?? null,
+    );
+
     return (
       <div class="panel left" id="history-panel">
         <h3 onclick={() => this.onClick()}>History (H)</h3>
@@ -70,6 +82,14 @@ class HistoryPanel extends KTUComponent {
             ))
             .reverse()}
         </div>
+        {restorableSession ? (
+          <div class="restore-session-row">
+            <button class="button" onclick={() => this.restoreSession()}>
+              Restore Session
+            </button>
+            <span class="restore-session-date">{restoreSessionDate}</span>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -94,6 +114,72 @@ class HistoryPanel extends KTUComponent {
   redo() {
     if (canRedo()) {
       redoCommand();
+    }
+  }
+
+  restoreSession() {
+    const restorableSession = this.getRestorableSession();
+    if (!restorableSession) {
+      return;
+    }
+    executeCommand(new NewStateCommand(restorableSession.sceneState));
+  }
+
+  getRestorableSession(): RestorableSession | null {
+    const rawSessionState = window.localStorage.getItem("lastSessionState");
+    if (rawSessionState === null) {
+      return null;
+    }
+
+    const parsedSession = this.parseJson(rawSessionState);
+    if (parsedSession === null) {
+      return null;
+    }
+
+    const normalizedSession =
+      typeof parsedSession === "string"
+        ? this.parseJson(parsedSession)
+        : parsedSession;
+    if (
+      normalizedSession === null ||
+      typeof normalizedSession !== "object" ||
+      Array.isArray(normalizedSession)
+    ) {
+      return null;
+    }
+
+    const maybeContainer = normalizedSession as Record<string, any>;
+    const sceneState =
+      maybeContainer.data && typeof maybeContainer.data === "object"
+        ? maybeContainer.data
+        : maybeContainer;
+
+    if (!sceneState || Array.isArray(sceneState)) {
+      return null;
+    }
+
+    const dataAt =
+      typeof maybeContainer.dataAt === "number" ? maybeContainer.dataAt : null;
+
+    return {
+      sceneState,
+      dataAt,
+    };
+  }
+
+  formatSessionDate(timestamp: number | null): string {
+    if (timestamp === null) {
+      return "Session date unavailable";
+    }
+
+    return new Date(timestamp).toLocaleString();
+  }
+
+  parseJson(payload: string): any | null {
+    try {
+      return JSON.parse(payload);
+    } catch (_error) {
+      return null;
     }
   }
 }
