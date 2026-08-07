@@ -1,6 +1,7 @@
 import {
   AdjustmentShader,
   AnaglyphShader,
+  BayerDitheringShader,
   BrightnessPosterizeShader,
   BlurShader,
   BnwShader,
@@ -21,6 +22,7 @@ import {
   NegativeShader,
   PosterizeShader,
   PixelateShader,
+  PrimaryDitheringShader,
   PaletteRecolourShader,
   RecolourShader,
   ScrambleShader,
@@ -59,6 +61,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "anaglyph":
           shaderState = AnaglyphShader.getDefaultState("editorScene");
+          break;
+        case "bayer_dithering":
+          shaderState = BayerDitheringShader.getDefaultState("editorScene");
           break;
         case "vlines":
           shaderState = VLinesShader.getDefaultState("editorScene");
@@ -117,6 +122,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "posterize":
           shaderState = PosterizeShader.getDefaultState("editorScene");
+          break;
+        case "primary_dithering":
+          shaderState = PrimaryDitheringShader.getDefaultState("editorScene");
           break;
         default:
           shaderState = PixelateShader.getDefaultState("editorScene");

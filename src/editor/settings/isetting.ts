@@ -7,6 +7,7 @@ import { RANDOM_SETTINGS } from "./modulators/random_settings";
 import { RING_SETTINGS } from "./modulators/ring_settings";
 import { ADJUSTMENT_SHADER_SETTINGS } from "./shaders/adjustment_shader_settings";
 import { ANAGLYPH_SHADER_SETTINGS } from "./shaders/anaglyph_shader_settings";
+import { BAYER_DITHERING_SHADER_SETTINGS } from "./shaders/bayer_dithering_shader_settings";
 import { BRIGHTNESS_POSTERIZE_SHADER_SETTINGS } from "./shaders/brightness_posterize_shader_settings";
 import { BLUR_SHADER_SETTINGS } from "./shaders/blur_shader_settings";
 import { BNW_SHADER_SETTINGS } from "./shaders/bnw_shader_settings";
@@ -26,6 +27,7 @@ import { NEGATIVE_SHADER_SETTINGS } from "./shaders/negative_shader_settings";
 import { PALETTE_RECOLOUR_SHADER_SETTINGS } from "./shaders/palette_recolour_shader_settings";
 import { PIXELATE_SHADER_SETTINGS } from "./shaders/pixelate_shader_settings";
 import { POSTERIZE_SHADER_SETTINGS } from "./shaders/posterize_shader_settings";
+import { PRIMARY_DITHERING_SHADER_SETTINGS } from "./shaders/primary_dithering_shader_settings";
 import { RECOLOUR_SHADER_SETTINGS } from "./shaders/recolour_shader_settings";
 import { SCRAMBLE_SHADER_SETTINGS } from "./shaders/scramble_shader_settings";
 import { VLINES_SHADER_SETTINGS } from "./shaders/vlines_shader_settings";
@@ -50,6 +52,7 @@ export const LAYER_SETTINGS: { [key: string]: ISetting[] } = {
 
 export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   adjustment: ADJUSTMENT_SHADER_SETTINGS,
+  bayer_dithering: BAYER_DITHERING_SHADER_SETTINGS,
   pixelate: PIXELATE_SHADER_SETTINGS,
   blur: BLUR_SHADER_SETTINGS,
   brightness_posterize: BRIGHTNESS_POSTERIZE_SHADER_SETTINGS,
@@ -73,6 +76,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   hnoise: HNOISE_SHADER_SETTINGS,
   light_split: LIGHT_SPLIT_SHADER_SETTINGS,
   posterize: POSTERIZE_SHADER_SETTINGS,
+  primary_dithering: PRIMARY_DITHERING_SHADER_SETTINGS,
 };
 
 export const MODULATOR_SETTINGS: { [key: string]: ISetting[] } = {
