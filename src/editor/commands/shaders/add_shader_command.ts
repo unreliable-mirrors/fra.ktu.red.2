@@ -20,6 +20,7 @@ import {
   MaskToShader,
   MontecarloShader,
   NegativeShader,
+  OuterStrokeShader,
   PosterizeShader,
   PixelateShader,
   PrimaryDitheringShader,
@@ -107,6 +108,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "negative":
           shaderState = NegativeShader.getDefaultState("editorScene");
+          break;
+        case "outer_stroke":
+          shaderState = OuterStrokeShader.getDefaultState("editorScene");
           break;
         case "crosses":
           shaderState = CrossesShader.getDefaultState("editorScene");

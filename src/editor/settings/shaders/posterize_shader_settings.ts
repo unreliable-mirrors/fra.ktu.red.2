@@ -19,6 +19,21 @@ export const POSTERIZE_SHADER_SETTINGS: ISetting[] = [
     signalizable: true,
   },
   {
+    field: "threshold",
+    type: "float",
+    onchange: (id: number, value: string | number | boolean, owner: string) => {
+      executeCommand(
+        new SetShaderFieldCommand(
+          id,
+          "threshold",
+          parseFloat(value.toString()),
+          owner,
+        ),
+      );
+    },
+    signalizable: true,
+  },
+  {
     field: "redDryWet",
     type: "float",
     onchange: (id: number, value: string | number | boolean, owner: string) => {

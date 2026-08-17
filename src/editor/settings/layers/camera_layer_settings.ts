@@ -49,4 +49,12 @@ export const CAMERA_LAYER_SETTINGS: ISetting[] = [
     },
     signalizable: true,
   },
+  {
+    field: "fillCanvas",
+    type: "boolean",
+    onchange: (id: number, value: string | number | boolean) => {
+      executeCommand(new SetLayerFieldCommand(id, "fillCanvas", value));
+    },
+    signalizable: true,
+  },
 ];

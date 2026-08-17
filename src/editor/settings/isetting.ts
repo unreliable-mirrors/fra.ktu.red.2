@@ -24,6 +24,7 @@ import { MASK_FROM_SHADER_SETTINGS } from "./shaders/mask_from_shader_settings.t
 import { MASK_TO_SHADER_SETTINGS } from "./shaders/mask_to_shader_settings";
 import { MONTECARLO_SHADER_SETTINGS } from "./shaders/montecarlo_shader_settings";
 import { NEGATIVE_SHADER_SETTINGS } from "./shaders/negative_shader_settings";
+import { OUTER_STROKE_SHADER_SETTINGS } from "./shaders/outer_stroke_shader_settings";
 import { PALETTE_RECOLOUR_SHADER_SETTINGS } from "./shaders/palette_recolour_shader_settings";
 import { PIXELATE_SHADER_SETTINGS } from "./shaders/pixelate_shader_settings";
 import { POSTERIZE_SHADER_SETTINGS } from "./shaders/posterize_shader_settings";
@@ -70,6 +71,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   mask_from: MASK_FROM_SHADER_SETTINGS,
   scramble: SCRAMBLE_SHADER_SETTINGS,
   negative: NEGATIVE_SHADER_SETTINGS,
+  outer_stroke: OUTER_STROKE_SHADER_SETTINGS,
   crosses: CROSSES_SHADER_SETTINGS,
   recolour: RECOLOUR_SHADER_SETTINGS,
   palette_recolour: PALETTE_RECOLOUR_SHADER_SETTINGS,

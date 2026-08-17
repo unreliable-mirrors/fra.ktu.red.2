@@ -60,6 +60,14 @@ export const VIDEO_LAYER_SETTINGS: ISetting[] = [
     signalizable: true,
   },
   {
+    field: "fillCanvas",
+    type: "boolean",
+    onchange: (id: number, value: string | number | boolean) => {
+      executeCommand(new SetLayerFieldCommand(id, "fillCanvas", value));
+    },
+    signalizable: true,
+  },
+  {
     field: "timeFrom",
     type: "bigfloat",
     onchange: (id: number, value: string | number | boolean) => {
