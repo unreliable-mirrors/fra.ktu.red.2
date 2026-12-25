@@ -1,10 +1,17 @@
 import jsx from "texsaur";
-import { DataStore, KTUComponent } from "fra.ktu.red-component";
+import {
+  DataStore,
+  EventDispatcher,
+  KTUComponent,
+} from "fra.ktu.red-component";
 import { SceneState } from "fra.ktu.red-component";
 import { PlaybackControlsComponent } from "./components/playback_controls";
 import { executeCommand } from "../../../ktu/helpers/commands_manager";
 import { ResizeCanvasCommand } from "../../commands/resize_canvas_command";
+import { SetSceneFieldCommand } from "../../commands/set_scene_field_command";
 import { keyboardShortcuts } from "../../../ktu/helpers/keyboard_shortcuts";
+
+const FIELDS = ["name", "width", "height", "duration"] as const;
 
 class FileInfoPanel extends KTUComponent {
   constructor(props: { binding?: string }) {
@@ -17,6 +24,41 @@ class FileInfoPanel extends KTUComponent {
     });
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    EventDispatcher.getInstance().addEventListener(
+      "commandsQueue",
+      "update",
+      this.showFields,
+    );
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    EventDispatcher.getInstance().removeEventListener(
+      "commandsQueue",
+      "update",
+      this.showFields,
+    );
+  }
+
+  /**
+   * After an undo or redo. Rendering again would take the focus away from who is typing.
+   * Not bound to "editorScene.width": that would run the editor's own listener for it before the
+   * lists of a new file are shown, while those of the old one still look for their layers.
+   */
+  showFields = () => {
+    const scene: SceneState = DataStore.getInstance().getStore("editorScene");
+    for (const field of FIELDS) {
+      const input = this.querySelector<HTMLInputElement>(
+        `input[name="${field}"]`,
+      );
+      if (input && input !== document.activeElement) {
+        input.value = String(scene[field]);
+      }
+    }
+  };
+
   render(): Element {
     return (
       <div class="panel left" id="file-info-panel">
@@ -25,6 +67,7 @@ class FileInfoPanel extends KTUComponent {
           <span>Name: </span>
           <input
             type="text"
+            name="name"
             value={(this.bindingData["editorScene"] as SceneState).name}
             oninput={(e) => {
               this.onNameChange((e.target as HTMLInputElement).value);
@@ -35,6 +78,7 @@ class FileInfoPanel extends KTUComponent {
           <span>Width: </span>
           <input
             type="text"
+            name="width"
             value={(this.bindingData["editorScene"] as SceneState).width}
             oninput={(e) => {
               this.onWidthChange((e.target as HTMLInputElement).value);
@@ -45,6 +89,7 @@ class FileInfoPanel extends KTUComponent {
           <span>Height: </span>
           <input
             type="text"
+            name="height"
             value={(this.bindingData["editorScene"] as SceneState).height}
             oninput={(e) => {
               this.onHeightChange((e.target as HTMLInputElement).value);
@@ -55,6 +100,7 @@ class FileInfoPanel extends KTUComponent {
           <span>Duration: </span>
           <input
             type="number"
+            name="duration"
             min="0.1"
             step="0.1"
             value={(this.bindingData["editorScene"] as SceneState).duration}
@@ -74,29 +120,42 @@ class FileInfoPanel extends KTUComponent {
   }
 
   onNameChange(value: string) {
-    DataStore.getInstance().setStore("editorScene.name", value);
+    executeCommand(new SetSceneFieldCommand("name", value));
   }
 
+  // An empty field, on the way to another number, changes nothing.
   onWidthChange(value: string) {
+    const width = parseInt(value);
+    if (Number.isNaN(width)) {
+      return;
+    }
     executeCommand(
       new ResizeCanvasCommand(
-        parseInt(value),
+        width,
         DataStore.getInstance().getStore("editorScene.height"),
       ),
     );
   }
 
   onHeightChange(value: string) {
+    const height = parseInt(value);
+    if (Number.isNaN(height)) {
+      return;
+    }
     executeCommand(
       new ResizeCanvasCommand(
         DataStore.getInstance().getStore("editorScene.width"),
-        parseInt(value),
+        height,
       ),
     );
   }
 
   onDurationChange(value: string) {
-    DataStore.getInstance().setStore("editorScene.duration", parseFloat(value));
+    const duration = parseFloat(value);
+    if (Number.isNaN(duration)) {
+      return;
+    }
+    executeCommand(new SetSceneFieldCommand("duration", duration));
   }
 }
 

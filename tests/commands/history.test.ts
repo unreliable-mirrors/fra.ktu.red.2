@@ -17,6 +17,7 @@ import { ToggleLayerCommand } from "../../src/editor/commands/layers/toggle_laye
 import { SetModulatorFieldCommand } from "../../src/editor/commands/modulators/set_modulator_field_command";
 import { ResizeCanvasCommand } from "../../src/editor/commands/resize_canvas_command";
 import { AddShaderCommand } from "../../src/editor/commands/shaders/add_shader_command";
+import { SetSceneFieldCommand } from "../../src/editor/commands/set_scene_field_command";
 import { SetShaderFieldCommand } from "../../src/editor/commands/shaders/set_shader_field_command";
 
 beforeEach(resetScene);
@@ -36,6 +37,7 @@ describe("changes of one field become one entry", () => {
       new SetModulatorFieldCommand(31, "hz", value),
     SetShaderFieldCommand: (value) =>
       new SetShaderFieldCommand(21, "pixelSize", value, LAYER_SHADERS),
+    SetSceneFieldCommand: (value) => new SetSceneFieldCommand("duration", value),
   };
 
   for (const [name, set] of Object.entries(setters)) {
@@ -114,13 +116,26 @@ describe("changes of one field become one entry", () => {
     expect((scene().shaders[3] as any).baseLayerId).toBe(3);
   });
 
-  test("a field that didn't exist is taken out again, in a layer, modulator or shader", () => {
+  test("the scene's name and duration are two entries", () => {
+    const before = snapshot();
+    executeCommand(new SetSceneFieldCommand("name", "a"));
+    executeCommand(new SetSceneFieldCommand("name", "ab"));
+    executeCommand(new SetSceneFieldCommand("duration", 1));
+    expect(done()).toHaveLength(2);
+    undoCommand();
+    expect(scene()).toMatchObject({ name: "ab", duration: 5 });
+    undoCommand();
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("a field that didn't exist is taken out again, in a layer, modulator, shader or scene", () => {
     const things = [
       scene().layers[1],
       scene().modulators[0],
       scene().layers[1].shaders[0],
+      scene(),
     ] as any[];
-    const fields = ["panX", "hz", "pixelSize"];
+    const fields = ["panX", "hz", "pixelSize", "duration"];
     things.forEach((thing, i) => delete thing[fields[i]]);
     const sets = Object.values(setters);
     sets.forEach((set, i) => {

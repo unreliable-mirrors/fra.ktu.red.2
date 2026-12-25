@@ -2,6 +2,7 @@ import { DataStore } from "fra.ktu.red-component";
 import { ICommand } from "../../editor/commands/icommand";
 import { SetLayerFieldCommand } from "../../editor/commands/layers/set_layer_field_command";
 import { SetModulatorFieldCommand } from "../../editor/commands/modulators/set_modulator_field_command";
+import { SetSceneFieldCommand } from "../../editor/commands/set_scene_field_command";
 import { SetShaderFieldCommand } from "../../editor/commands/shaders/set_shader_field_command";
 
 const getCommandsQueue = () => {
@@ -62,6 +63,14 @@ const shouldConsolidateCommands = (
       newCommand.field === previousCommand.field &&
       newCommand.owner === previousCommand.owner
     );
+  }
+
+  // Check SetSceneFieldCommand consolidation
+  if (
+    newCommand instanceof SetSceneFieldCommand &&
+    previousCommand instanceof SetSceneFieldCommand
+  ) {
+    return newCommand.field === previousCommand.field;
   }
 
   return false;

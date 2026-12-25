@@ -22,6 +22,7 @@ import { SetModulatorFieldCommand } from "../../src/editor/commands/modulators/s
 import { ToggleModulatorCommand } from "../../src/editor/commands/modulators/toggle_modulator_command";
 import { NewStateCommand } from "../../src/editor/commands/new_state_command";
 import { RemoveSignalCommand } from "../../src/editor/commands/remove_signal_command";
+import { SetSceneFieldCommand } from "../../src/editor/commands/set_scene_field_command";
 import { ResizeCanvasCommand } from "../../src/editor/commands/resize_canvas_command";
 import { SaveStateCommand } from "../../src/editor/commands/save_state_command";
 import { AddShaderCommand } from "../../src/editor/commands/shaders/add_shader_command";
@@ -339,6 +340,18 @@ export const undoable: Record<string, Case[]> = {
 
   ResizeCanvasCommand: [
     { name: "both sides", command: () => new ResizeCanvasCommand(800, 600) },
+  ],
+  SetSceneFieldCommand: [
+    { name: "the name", command: () => new SetSceneFieldCommand("name", "x") },
+    {
+      name: "the duration",
+      command: () => new SetSceneFieldCommand("duration", 2.5),
+    },
+    {
+      name: "a field that the file lacks",
+      arrange: () => delete (scene() as any).duration,
+      command: () => new SetSceneFieldCommand("duration", 2.5),
+    },
   ],
 };
 
