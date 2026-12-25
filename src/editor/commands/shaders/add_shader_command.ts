@@ -1,6 +1,7 @@
 import {
   AdjustmentShader,
   AnaglyphShader,
+  BichromaticSplitShader,
   BayerDitheringShader,
   BrightnessPosterizeShader,
   BlurShader,
@@ -48,6 +49,9 @@ export class AddShaderCommand implements ICommand {
     let shaderState: ShaderLayerState;
     if (!this.createdShaderState) {
       switch (this.shaderType) {
+        case "bichromatic_split":
+          shaderState = BichromaticSplitShader.getDefaultState("editorScene");
+          break;
         case "pixelate":
           shaderState = PixelateShader.getDefaultState("editorScene");
           break;

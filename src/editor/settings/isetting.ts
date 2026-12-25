@@ -6,6 +6,7 @@ import { LFO_SETTINGS } from "./modulators/lfo_settings";
 import { RANDOM_SETTINGS } from "./modulators/random_settings";
 import { RING_SETTINGS } from "./modulators/ring_settings";
 import { ADJUSTMENT_SHADER_SETTINGS } from "./shaders/adjustment_shader_settings";
+import { BICHROMATIC_SPLIT_SHADER_SETTINGS } from "./shaders/bichromatic_split_shader_settings";
 import { ANAGLYPH_SHADER_SETTINGS } from "./shaders/anaglyph_shader_settings";
 import { BAYER_DITHERING_SHADER_SETTINGS } from "./shaders/bayer_dithering_shader_settings";
 import { BRIGHTNESS_POSTERIZE_SHADER_SETTINGS } from "./shaders/brightness_posterize_shader_settings";
@@ -53,6 +54,7 @@ export const LAYER_SETTINGS: { [key: string]: ISetting[] } = {
 
 export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   adjustment: ADJUSTMENT_SHADER_SETTINGS,
+  bichromatic_split: BICHROMATIC_SPLIT_SHADER_SETTINGS,
   bayer_dithering: BAYER_DITHERING_SHADER_SETTINGS,
   pixelate: PIXELATE_SHADER_SETTINGS,
   blur: BLUR_SHADER_SETTINGS,
