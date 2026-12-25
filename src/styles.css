@@ -502,6 +502,9 @@ button {
 .signalItem .icons {
   margin-left: auto;
 }
+.signalItem select {
+  width: 100px;
+}
 
 .layerItem .settings {
   display: none;

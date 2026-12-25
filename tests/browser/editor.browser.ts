@@ -495,6 +495,40 @@ describe("the settings of a new modulator (#58)", () => {
   }
 });
 
+describe("the emulator of a signal (#61)", () => {
+  inEditor("the menu shows it after a redraw, undo and redo, and the signal follows it", async (editor) => {
+    await show(editor, parse("modulator_lfo"));
+    await editor.page.type(".signal-input", "knob");
+    await editor.page.keyboard.press("Enter");
+    const menu = "bind-emulator-button select";
+    const shown = () => editor.page.$eval(menu, (menu) => (menu as HTMLSelectElement).selectedOptions[0]!.textContent);
+    await editor.page.waitForSelector(menu);
+    expect(await shown()).toBe("No Emulator");
+    const lfo = parse("modulator_lfo").modulators[0];
+    await editor.page.select(menu, String(lfo.id));
+    expect(await shown()).toBe(lfo.name);
+
+    // A new modulator is a new entry in the menu.
+    await editor.click("random", "modulators-panel");
+    expect(await shown()).toBe(lfo.name);
+    await editor.click("Undo");
+    expect(await shown()).toBe(lfo.name);
+    await editor.click("Undo");
+    expect(await shown()).toBe("No Emulator");
+    await editor.click("Redo");
+    expect(await shown()).toBe(lfo.name);
+
+    // The picture is moved by the signal, and that by the emulator.
+    await editor.page.click("layer-item .title");
+    await editor.choose("layers-panel", "panX", "signal.knob");
+    await editor.frames();
+    const start = await editor.preview();
+    for (let i = 0; i < 5; i++) await editor.page.click("#skip-next");
+    await editor.frames();
+    expect((await editor.preview()).differs(start)).toBeGreaterThan(0.1);
+  });
+});
+
 describe("other bugs", () => {
   // The preview is not cleared between frames, so what is half transparent adds up until it is opaque. The export starts empty.
   knownBug("Luma Key on the whole scene looks different in the export", { should: "same", does: "different" }, async (editor) => {

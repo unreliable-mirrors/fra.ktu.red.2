@@ -13,6 +13,7 @@ class SignalItem extends KTUComponent {
   }
 
   render(): Element {
+    const name = this.signal.name.replace("signal.", "");
     return (
       <div class="signalItem">
         <div class="title">{this.signal.name}</div>
@@ -20,16 +21,10 @@ class SignalItem extends KTUComponent {
           {this.signal.name.startsWith("signal.") ? (
             <>
               <BindEmulatorButtonComponent
-                binding={
-                  "signals." + this.signal.name + ",editorScene.modulators"
-                }
-                signalName={this.signal.name}
+                binding={`signals.${name}.emulator,editorScene.modulators`}
+                signalName={name}
               />
-              <span
-                onclick={() =>
-                  this.handleCloseClick(this.signal.name.replace("signal.", ""))
-                }
-              >
+              <span onclick={() => this.handleCloseClick(name)}>
                 {IconClose()}
               </span>
             </>

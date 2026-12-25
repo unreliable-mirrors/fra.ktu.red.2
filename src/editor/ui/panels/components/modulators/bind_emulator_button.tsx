@@ -15,8 +15,8 @@ class BindEmulatorButton extends KTUComponent {
 
   render(): Element {
     const modulators = this.bindingData["editorScene.modulators"] || [];
-    const signalValue: SignalValue =
-      this.bindingData["signals." + this.signalName] || {};
+    const emulator: SignalValue["emulator"] =
+      this.bindingData[`signals.${this.signalName}.emulator`];
     return (
       <select
         onchange={(e) => {
@@ -28,7 +28,7 @@ class BindEmulatorButton extends KTUComponent {
           return (
             <option
               value={modulator.id}
-              selected={signalValue.emulator === modulator.id}
+              selected={String(emulator) === String(modulator.id)}
             >
               {modulator.name}
             </option>
@@ -43,12 +43,7 @@ class BindEmulatorButton extends KTUComponent {
     if (modulatorId === "") {
       modulatorId = null;
     }
-    executeCommand(
-      new AssignEmulatorCommand(
-        this.signalName.replace("signal.", ""),
-        modulatorId,
-      ),
-    );
+    executeCommand(new AssignEmulatorCommand(this.signalName, modulatorId));
   }
 }
 
