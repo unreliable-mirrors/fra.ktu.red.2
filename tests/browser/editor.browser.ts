@@ -240,33 +240,143 @@ describe("New File (#24)", () => {
     },
   );
 
-  // Both the autosaved scene and the copy for Restore Session have to fit into the browser's 5 MB.
-  knownBug(
-    "New File can't keep the last session when a picture takes more than half of the storage",
-    { should: { quota: 0, restorable: true }, does: { quota: 1, restorable: false } },
-    async (editor) => {
-      await editor.pastePicture(900, 900, true);
-      expect(editor.errors).toEqual([]);
-      await editor.newFile();
-      await editor.frames();
-      return {
-        quota: editor.errors.filter((error) => error.includes("'lastSessionState' exceeded the quota")).length,
-        restorable: (await editor.page.$(".restore-session-row")) !== null,
+});
+
+describe("the autosave", () => {
+  const restore = async (editor: Editor, name: string) => {
+    await editor.click("Restore Session");
+    await editor.page.waitForFunction(
+      (name) => document.querySelector<HTMLInputElement>("#file-info-panel input")?.value === name,
+      {},
+      name,
+    );
+  };
+
+  /** What is in the database: the names of the sessions, and the sizes of the media. */
+  const stored = (editor: Editor) =>
+    editor.page.evaluate(async () => {
+      const result = <T>(request: IDBRequest<T>) =>
+        new Promise<T>((resolve, reject) => {
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+      const db = await result(indexedDB.open("fraktured-autosave"));
+      const all = (store: string) => result(db.transaction(store).objectStore(store).getAll());
+      const names = (await all("sessions")).map(({ scene }) => JSON.parse(scene).name as string);
+      const media = (await all("media")).map((content: string) => content.length);
+      db.close();
+      return { names: names.sort(), media };
+    });
+
+  // More than the 5 MB of localStorage, where the autosave was before.
+  inEditor("a scene over 5 MB survives a reload right after an edit", async (editor) => {
+    await editor.pastePicture(1500, 1500, true);
+    await editor.setInfo("Name", "large");
+    const { scene, text } = await editor.save();
+    expect(text.length).toBeGreaterThan(5_242_880);
+    await editor.load();
+    expect(await editor.layers()).toHaveLength(1);
+    await restore(editor, "large");
+    expect((await editor.save()).scene).toEqual(scene);
+
+    // The next session has the same picture, which is stored once.
+    await editor.setInfo("Name", "next");
+    await editor.load();
+    await editor.page.waitForSelector(".restore-session-row");
+    const { names, media } = await stored(editor);
+    expect(names).toEqual(["large", "next"]);
+    expect(media).toHaveLength(1);
+  });
+
+  inEditor("New File keeps the last session, also with a large picture", async (editor) => {
+    await editor.pastePicture(1300, 1300, true);
+    const { scene } = await editor.save();
+    await editor.newFile();
+    expect(await editor.layers()).toHaveLength(1);
+    await restore(editor, scene.name);
+    expect((await editor.save()).scene).toEqual(scene);
+  });
+
+  inEditor("what is in localStorage is moved", async (editor) => {
+    const old = parse("picture");
+    await editor.page.evaluate((scene) => {
+      // As it was: JSON inside JSON.
+      const session = JSON.stringify({ data: scene, dataAt: 1_700_000_000_000 });
+      localStorage.setItem("lastSessionState", JSON.stringify(session));
+    }, old);
+    await editor.load();
+    await editor.page.waitForSelector(".restore-session-row");
+    expect(await editor.page.$eval(".restore-session-date", (date) => date.textContent)).toContain("2023");
+    expect(await editor.page.evaluate(() => localStorage.length)).toBe(0);
+    await restore(editor, old.name);
+    expect((await editor.save()).scene).toEqual(old);
+  });
+
+  inEditor("a picture that can't be stored: it is there, the save before stays, and the panel says so", async (editor) => {
+    await editor.setInfo("Name", "good");
+    await editor.page.waitForFunction(async () => (await indexedDB.databases()).length > 0);
+    await editor.page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+        const request = put.apply(this, args);
+        if (this.name === "media") this.transaction.abort();
+        return request;
       };
-    },
-  );
+    });
+    await Bun.sleep(1000);
+    await editor.pastePicture(48, 64);
+    await editor.page.waitForSelector(".autosave-failed");
+    expect(await editor.layers()).toHaveLength(2);
+    expect(await stored(editor)).toEqual({ names: ["good"], media: [] });
+  });
+
+  inEditor("without a database the editor works, and the panel says so", async (editor) => {
+    await editor.page.evaluateOnNewDocument(() => {
+      Object.defineProperty(window, "indexedDB", {
+        get() {
+          throw new DOMException("Not allowed", "SecurityError");
+        },
+      });
+    });
+    await editor.load();
+    await editor.page.waitForSelector(".autosave-failed");
+    await editor.pastePicture(48, 64);
+    await editor.newFile();
+    expect(await editor.layers()).toHaveLength(1);
+  });
+
+  inEditor("two tabs keep a session each", async (editor) => {
+    const other = await editor.anotherTab();
+    for (const n of [1, 2]) {
+      await editor.setInfo("Name", `one ${n}`);
+      await other.setInfo("Name", `two ${n}`);
+      await Bun.sleep(1000);
+    }
+    expect((await stored(editor)).names).toEqual(["one 2", "two 2"]);
+    expect(other.errors).toEqual([]);
+    await other.close();
+  });
+});
+
+describe("File Info", () => {
+  inEditor("undo shows the old values in the fields", async (editor) => {
+    const before = await editor.save();
+    await editor.setInfo("Name", "a");
+    await editor.setInfo("Name", "ab");
+    await editor.setInfo("Width", 300);
+    await editor.setInfo("Duration", 2);
+    await editor.setInfo("Duration", "");
+    expect(await editor.history()).toEqual(["SetSceneField", "ResizeCanvas", "SetSceneField"]);
+    for (let i = 0; i < 3; i++) await editor.click("Undo");
+    const { name, width, duration } = before.scene;
+    expect(await editor.page.$$eval("#file-info-panel input", (inputs) => inputs.map((input) => input.value))).toEqual(
+      [name, width, before.scene.height, duration].map(String),
+    );
+    expect((await editor.save()).scene).toEqual(before.scene);
+  });
 });
 
 describe("other bugs", () => {
-  knownBug(
-    "a picture that fills the storage is not autosaved, and pasting it throws",
-    { should: [], does: ["Failed to execute 'setItem' on 'Storage': Setting the value of 'autosavedState' exceeded the quota."] },
-    async (editor) => {
-      await editor.pastePicture(1300, 1300, true);
-      return editor.errors;
-    },
-  );
-
   // The library places a layer by `rotation`, which files from before 9 August 2026 lack.
   knownBug("the pictures of an old file don't show", { should: "as before", does: "black" }, async (editor) => {
     const old = await show(editor, parse("old_picture"));

@@ -542,6 +542,12 @@ button {
   gap: 6px;
 }
 
+.autosave-failed {
+  margin-top: 8px;
+  font-size: 11px;
+  color: #ff66ff;
+}
+
 /* ── Signals Panel ────────────────────────────────────── */
 
 .signal-input {

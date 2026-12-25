@@ -29,6 +29,8 @@ Every push to `master` is tested, built and published at fra.ktu.red.
 case in `cases.ts`, or the tests fail. Known bugs are marked as expected to fail: when one is fixed, its
 test says so, and the mark comes off.
 
+`autosave.test.ts` does the same for the autosave, on a database in memory.
+
 `tests/browser/` opens the site in `dist/` as a visitor does, so build first. It needs Chrome or Edge, and finds
 them in the usual places or in `BROWSER_PATH`. `fixtures/` has a saved file for each shader and modulator: it has to
 open, export what the preview shows and save the same. For a new shader, `bun tests/browser/make_fixtures.ts` writes

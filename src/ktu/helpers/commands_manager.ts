@@ -1,5 +1,6 @@
 import { DataStore } from "fra.ktu.red-component";
 import { ICommand } from "../../editor/commands/icommand";
+import { scheduleAutosave } from "../../editor/helpers/autosave";
 import { SetLayerFieldCommand } from "../../editor/commands/layers/set_layer_field_command";
 import { SetModulatorFieldCommand } from "../../editor/commands/modulators/set_modulator_field_command";
 import { SetSceneFieldCommand } from "../../editor/commands/set_scene_field_command";
@@ -107,13 +108,7 @@ export function executeCommand(command: ICommand) {
 
     DataStore.getInstance().touch("commandsQueue");
     clearRedo();
-    window.localStorage.setItem(
-      "autosavedState",
-      JSON.stringify({
-        data: DataStore.getInstance().getStore("editorScene"),
-        dataAt: Date.now(),
-      }),
-    );
+    scheduleAutosave();
   }
 }
 

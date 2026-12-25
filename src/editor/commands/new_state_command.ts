@@ -6,6 +6,7 @@ import {
 import { ICommand } from "./icommand";
 import { clearCommands, clearRedo } from "../../ktu/helpers/commands_manager";
 import { SceneState } from "fra.ktu.red-component";
+import { startAutosaveSession } from "../helpers/autosave";
 import { touchThingsById } from "../helpers/active_helper";
 
 export class NewStateCommand implements ICommand {
@@ -16,20 +17,7 @@ export class NewStateCommand implements ICommand {
     this.payload = payload;
   }
   execute(): void {
-    try {
-      const autosavedState = window.localStorage.getItem("autosavedState");
-      if (autosavedState) {
-        const parsedState = JSON.parse(autosavedState);
-        if (parsedState?.data) {
-          window.localStorage.setItem(
-            "lastSessionState",
-            JSON.stringify(autosavedState),
-          );
-        }
-      }
-    } catch (e) {
-      console.error("Error loading autosaved state:", e);
-    }
+    startAutosaveSession();
 
     const state: SceneState = {
       name: getStartingName(),

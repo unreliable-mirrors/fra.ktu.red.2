@@ -30,7 +30,7 @@ class EditorUI extends KTUComponent {
           <FilePanelComponent />
           <FileInfoPanelComponent binding="editorScene" />
           <SignalsPanelComponent binding="instances.editorScene.modulators,editorScene.signals" />
-          <HistoryPanelComponent binding="commandsQueue,redoQueue" />
+          <HistoryPanelComponent binding="commandsQueue,redoQueue,autosave" />
         </div>
         <div class="panel-container right-ui">
           <LayersPanelComponent binding="editorScene.layers" />

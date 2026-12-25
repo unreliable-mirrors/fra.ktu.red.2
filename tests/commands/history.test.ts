@@ -1,4 +1,4 @@
-import { resetScene, savedScene, scene, snapshot, store } from "./scene";
+import { resetScene, scene, snapshot, store } from "./scene";
 import { exporting } from "./cases";
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
@@ -24,8 +24,6 @@ beforeEach(resetScene);
 
 const done = () => (store.getStore("commandsQueue") as ICommand[]).slice();
 const undone = () => (store.getStore("redoQueue") as ICommand[]).slice();
-const autosaved = () =>
-  JSON.parse(window.localStorage.getItem("autosavedState")!).data;
 
 const SCENE_SHADERS = "editorScene.shaders";
 const LAYER_SHADERS = "editorScene.layers.!2.shaders";
@@ -246,32 +244,4 @@ describe("going through the history", () => {
       expect(undone()).toHaveLength(2);
     });
   }
-});
-
-describe("autosave", () => {
-  test("every edit saves the scene", () => {
-    executeCommand(new SetLayerFieldCommand(2, "panX", 0.1));
-    expect(autosaved()).toEqual(savedScene());
-    executeCommand(new SetLayerFieldCommand(2, "panX", 0.2));
-    expect(autosaved()).toEqual(savedScene());
-  });
-
-  // After closing the tab, what was undone is back.
-  test.failing("undo saves the scene", () => {
-    executeCommand(new SetLayerFieldCommand(2, "panX", 0.1));
-    undoCommand();
-    expect(autosaved()).toEqual(savedScene());
-  });
-
-  // After closing the tab, what was redone is gone.
-  test.failing("redo saves the scene", () => {
-    executeCommand(new SetLayerFieldCommand(2, "panX", 0.1));
-    undoCommand();
-    window.localStorage.setItem(
-      "autosavedState",
-      JSON.stringify({ data: savedScene() }),
-    );
-    redoCommand();
-    expect(autosaved()).toEqual(savedScene());
-  });
 });

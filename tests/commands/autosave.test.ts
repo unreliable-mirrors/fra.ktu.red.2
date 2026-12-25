@@ -1,0 +1,435 @@
+import { resetScene, savedScene, scene, store } from "./scene";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import type { SceneState } from "fra.ktu.red-component";
+import {
+  executeCommand,
+  redoCommand,
+  undoCommand,
+} from "../../src/ktu/helpers/commands_manager";
+import {
+  type AutosaveStatus,
+  flushAutosave,
+  loadRestorableSession,
+  startAutosave,
+  startAutosaveSession,
+} from "../../src/editor/helpers/autosave";
+import { save, takeSnapshot } from "../../src/editor/helpers/autosave_store";
+import { SetLayerFieldCommand } from "../../src/editor/commands/layers/set_layer_field_command";
+import { LoadFileCommand } from "../../src/editor/commands/load_file_command";
+import { NewStateCommand } from "../../src/editor/commands/new_state_command";
+import { SetSceneFieldCommand } from "../../src/editor/commands/set_scene_field_command";
+import { HistoryPanelComponent } from "../../src/editor/ui/panels/history_panel";
+
+const DATABASE = "fraktured-autosave";
+
+const result = <T>(request: IDBRequest<T>) =>
+  new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+
+/** What is in the database, read past the code under test. */
+async function stored() {
+  if (!(await indexedDB.databases()).some(({ name }) => name === DATABASE)) {
+    return { sessions: [], scenes: [], media: {} };
+  }
+  const db = await result(indexedDB.open(DATABASE, 1));
+  const transaction = db.transaction(["sessions", "media"]);
+  const [sessions, hashes, contents] = await Promise.all([
+    result(transaction.objectStore("sessions").getAll()),
+    result(transaction.objectStore("media").getAllKeys()),
+    result(transaction.objectStore("media").getAll()),
+  ]);
+  db.close();
+  const media = Object.fromEntries(
+    hashes.map((hash, i) => [hash as string, contents[i] as string]),
+  );
+  const scenes = sessions
+    .sort((a, b) => b.savedAt - a.savedAt)
+    .map(({ scene, assets }): SceneState => ({
+      ...JSON.parse(scene),
+      assets: Object.fromEntries(
+        assets.map((hash: string) => [hash, media[hash]]),
+      ),
+    }));
+  return { sessions, scenes, media };
+}
+
+const autosaved = async () => {
+  await flushAutosave();
+  return (await stored()).scenes[0];
+};
+
+const status = () => store.getStore("autosave") as AutosaveStatus | undefined;
+const setPanX = (value: number) =>
+  executeCommand(new SetLayerFieldCommand(2, "panX", value));
+const loadFile = (content: string, layer = 2) =>
+  executeCommand(
+    new LoadFileCommand("editorScene", layer, "data:image/png;base64," + content),
+  );
+
+/** As if the page was opened again. */
+async function reopen() {
+  await flushAutosave();
+  store.setStore("autosave", undefined);
+  executeCommand(new NewStateCommand());
+  await settle();
+  store.setStore("autosave", undefined);
+  await startAutosave();
+}
+const settle = () => Bun.sleep(5);
+
+beforeEach(async () => {
+  resetScene();
+  await flushAutosave();
+  startAutosaveSession();
+  await settle();
+  await result(indexedDB.deleteDatabase(DATABASE));
+  store.setStore("autosave", undefined);
+});
+
+const spies: { mockRestore(): void }[] = [];
+afterEach(() => spies.splice(0).forEach((spy) => spy.mockRestore()));
+
+describe("what is saved", () => {
+  test("every edit saves the scene", async () => {
+    setPanX(0.1);
+    expect(await autosaved()).toEqual(savedScene());
+    setPanX(0.2);
+    expect(await autosaved()).toEqual(savedScene());
+  });
+
+  // Otherwise what was undone is back after closing the tab.
+  test.failing("undo saves the scene", async () => {
+    setPanX(0.1);
+    await flushAutosave();
+    undoCommand();
+    expect(await autosaved()).toEqual(savedScene());
+  });
+
+  // Otherwise what was redone is gone after closing the tab.
+  test.failing("redo saves the scene", async () => {
+    setPanX(0.1);
+    undoCommand();
+    await flushAutosave();
+    expect(await autosaved()).toEqual(savedScene());
+    redoCommand();
+    expect(await autosaved()).toEqual(savedScene());
+  });
+
+  test("the scene's name and duration are saved", async () => {
+    executeCommand(new SetSceneFieldCommand("name", "other"));
+    executeCommand(new SetSceneFieldCommand("duration", 2));
+    expect(await autosaved()).toMatchObject({ name: "other", duration: 2 });
+  });
+
+  test("a save without an edit does nothing", async () => {
+    await flushAutosave();
+    expect((await stored()).sessions).toEqual([]);
+  });
+});
+
+describe("gathering", () => {
+  test("a dragged slider is one save, of the last value", async () => {
+    const transactions = spyOn(IDBDatabase.prototype, "transaction");
+    spies.push(transactions);
+    for (let i = 1; i <= 50; i++) {
+      setPanX(i / 100);
+    }
+    expect(transactions).not.toHaveBeenCalled();
+    await Bun.sleep(700);
+    expect(transactions).toHaveBeenCalledTimes(1);
+    expect((await stored()).scenes[0]).toEqual(savedScene());
+  });
+
+  test("a long drag is saved on the way", async () => {
+    for (let i = 1; i <= 16; i++) {
+      setPanX(i / 100);
+      await Bun.sleep(50);
+    }
+    expect((await stored()).sessions).toHaveLength(1);
+  });
+
+  test("a page that goes away saves at once", async () => {
+    await startAutosave();
+    setPanX(0.1);
+    window.dispatchEvent(new Event("pagehide"));
+    await settle();
+    expect((await stored()).scenes[0]).toEqual(savedScene());
+  });
+
+  test("and also what it was just about to save, with its picture", async () => {
+    await startAutosave();
+    loadFile("AAAA");
+    const flushed = flushAutosave();
+    setPanX(0.1);
+    window.dispatchEvent(new Event("pagehide"));
+    await flushed;
+    expect((await stored()).scenes[0]).toEqual(savedScene());
+  });
+});
+
+describe("media", () => {
+  test("are stored once, apart from the scene", async () => {
+    const puts = spyOn(IDBObjectStore.prototype, "put");
+    spies.push(puts);
+    loadFile("AAAA", 2);
+    loadFile("AAAA", 3);
+    await flushAutosave();
+    setPanX(0.1);
+    await flushAutosave();
+    setPanX(0.2);
+    expect(await autosaved()).toEqual(savedScene());
+
+    const { sessions, media } = await stored();
+    expect(Object.values(media)).toEqual(["data:image/png;base64,AAAA"]);
+    expect(JSON.stringify(sessions)).not.toContain("AAAA");
+    expect(puts.mock.calls.filter(([value]) => typeof value === "string")).toHaveLength(1);
+  });
+
+  test("are shared by two sessions, and go with the last one", async () => {
+    loadFile("AAAA");
+    executeCommand(new NewStateCommand(savedScene()));
+    setPanX(0.1);
+    await flushAutosave();
+    const both = await stored();
+    expect(both.sessions).toHaveLength(2);
+    expect(Object.keys(both.media)).toHaveLength(1);
+
+    for (let i = 0; i < 3; i++) {
+      executeCommand(new NewStateCommand());
+      executeCommand(new SetSceneFieldCommand("name", "empty " + i));
+      await flushAutosave();
+      await settle();
+    }
+    const { sessions, media } = await stored();
+    expect(sessions).toHaveLength(3);
+    expect(media).toEqual({});
+  });
+
+  test("that an undo took out of the scene are removed", async () => {
+    loadFile("AAAA");
+    await flushAutosave();
+    undoCommand();
+    setPanX(0.1);
+    await flushAutosave();
+    expect((await stored()).media).toEqual({});
+  });
+});
+
+describe("the last session", () => {
+  test("is offered after opening the editor again, with its date", async () => {
+    const from = Date.now();
+    loadFile("AAAA");
+    const before = savedScene();
+    await reopen();
+    expect(scene().layers).toHaveLength(1);
+    expect(status()!.restorable!.savedAt).toBeWithin(from, Date.now() + 1);
+    expect(await loadRestorableSession()).toEqual(before);
+  });
+
+  test("New File keeps the previous one restorable, also when edited just before", async () => {
+    setPanX(0.1);
+    const before = savedScene();
+    executeCommand(new NewStateCommand());
+    await settle();
+    expect(await loadRestorableSession()).toEqual(before);
+    // Nothing was done in the new one: the offer stays.
+    executeCommand(new NewStateCommand());
+    await settle();
+    expect(await loadRestorableSession()).toEqual(before);
+  });
+
+  test("stays offered while the new one is edited", async () => {
+    setPanX(0.1);
+    const before = savedScene();
+    await reopen();
+    executeCommand(new SetSceneFieldCommand("name", "new"));
+    expect(await loadRestorableSession()).toEqual(before);
+    await reopen();
+    expect((await loadRestorableSession())!.name).toBe("new");
+  });
+
+  test("with a missing picture isn't offered: the one before is", async () => {
+    await save(takeSnapshot("whole", 1, savedScene()), []);
+    await save(
+      takeSnapshot("half", 2, { ...savedScene(), assets: { gone: "x" } }),
+      [],
+    );
+    const db = await result(indexedDB.open(DATABASE, 1));
+    await result(
+      db.transaction("media", "readwrite").objectStore("media").delete("gone"),
+    );
+    db.close();
+    await startAutosave();
+    expect(status()!.restorable!.id).toBe("whole");
+  });
+
+  test("another tab's session is left alone", async () => {
+    await save(takeSnapshot("other tab", Date.now(), savedScene()), []);
+    for (let i = 1; i <= 3; i++) {
+      setPanX(i / 10);
+      await flushAutosave();
+    }
+    const ids = (await stored()).sessions.map(({ id }) => id);
+    expect(ids).toHaveLength(2);
+    expect(ids).toContain("other tab");
+  });
+
+  test("that another tab removed: the newest one is offered instead", async () => {
+    await save(takeSnapshot("newest", 5, savedScene()), []);
+    store.setStore("autosave", {
+      restorable: { id: "gone", savedAt: 1 },
+      failed: false,
+    });
+    expect(await loadRestorableSession()).toBeNull();
+    expect(status()!.restorable).toEqual({ id: "newest", savedAt: 5 });
+  });
+});
+
+describe("moving over from localStorage", () => {
+  const named = (name: string) => ({ ...savedScene(), name });
+  const current = (name: string, dataAt?: number) =>
+    window.localStorage.setItem(
+      "autosavedState",
+      JSON.stringify({ data: named(name), dataAt }),
+    );
+  // JSON inside JSON.
+  const last = (name: string, dataAt?: number) =>
+    window.localStorage.setItem(
+      "lastSessionState",
+      JSON.stringify(JSON.stringify({ data: named(name), dataAt })),
+    );
+
+  test("the session that would have been offered, with its date and pictures", async () => {
+    loadFile("AAAA");
+    current("current", 2000);
+    last("last", 1000);
+    const expected = named("current");
+    // What this test did itself is not to be found.
+    await flushAutosave();
+    await result(indexedDB.deleteDatabase(DATABASE));
+    await startAutosave();
+    expect(status()!.restorable!.savedAt).toBe(2000);
+    expect(await loadRestorableSession()).toEqual(expected);
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  test("only a last session, as JSON inside JSON", async () => {
+    last("last", 1000);
+    await startAutosave();
+    expect(status()!.restorable!.savedAt).toBe(1000);
+    expect((await loadRestorableSession())!.name).toBe("last");
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  test("a scene by itself, without a date", async () => {
+    window.localStorage.setItem("lastSessionState", JSON.stringify(named("bare")));
+    await startAutosave();
+    expect(status()!.restorable!.savedAt).toBeNull();
+    expect((await loadRestorableSession())!.name).toBe("bare");
+  });
+
+  test("what can't be read stays, and doesn't hide the other", async () => {
+    window.localStorage.setItem("autosavedState", '{"data":{"name":"cut o');
+    last("last", 1000);
+    await startAutosave();
+    expect((await loadRestorableSession())!.name).toBe("last");
+    expect(window.localStorage.getItem("autosavedState")).not.toBeNull();
+    expect(window.localStorage.getItem("lastSessionState")).toBeNull();
+  });
+
+  test("it stays there if it can't be stored", async () => {
+    current("current", 2000);
+    last("last", 1000);
+    spies.push(
+      spyOn(console, "warn").mockImplementation(() => {}),
+      spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+        throw new DOMException("full", "QuotaExceededError");
+      }),
+    );
+    await startAutosave();
+    expect(window.localStorage.length).toBe(2);
+    expect(status()!.failed).toBe(true);
+
+    spies.splice(0).forEach((spy) => spy.mockRestore());
+    await startAutosave();
+    expect((await loadRestorableSession())!.name).toBe("current");
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  test("a newer session in the database is the one offered", async () => {
+    await save(takeSnapshot("newer", 3000, named("newer")), []);
+    current("current", 2000);
+    await startAutosave();
+    expect((await loadRestorableSession())!.name).toBe("newer");
+  });
+});
+
+describe("when storing fails", () => {
+  const full = () => {
+    const put = IDBObjectStore.prototype.put;
+    spies.push(
+      spyOn(console, "warn").mockImplementation(() => {}),
+      // As a full disk: a scene still fits, a picture doesn't.
+      spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+        this: IDBObjectStore,
+        ...args: Parameters<typeof put>
+      ) {
+        if (this.name === "media") {
+          throw new DOMException("full", "QuotaExceededError");
+        }
+        return put.apply(this, args);
+      }),
+    );
+  };
+
+  test("the edit goes through, and the last good save stays", async () => {
+    setPanX(0.1);
+    const good = await autosaved();
+    full();
+    loadFile("AAAA");
+    expect(Object.keys(scene().assets)).toHaveLength(1);
+    expect(await autosaved()).toEqual(good);
+    expect(status()!.failed).toBe(true);
+  });
+
+  test("the panel says so once, and stops when it works again", async () => {
+    const panel = HistoryPanelComponent({
+      binding: "commandsQueue,redoQueue,autosave",
+    });
+    document.body.appendChild(panel);
+    const notices = () => panel.querySelectorAll(".autosave-failed").length;
+    setPanX(0.1);
+    await flushAutosave();
+    expect(notices()).toBe(0);
+    full();
+    loadFile("AAAA");
+    await flushAutosave();
+    setPanX(0.2);
+    await flushAutosave();
+    expect(notices()).toBe(1);
+    spies.splice(0).forEach((spy) => spy.mockRestore());
+    setPanX(0.3);
+    await flushAutosave();
+    expect(notices()).toBe(0);
+    expect(await autosaved()).toEqual(savedScene());
+    panel.remove();
+  });
+
+  test("without a database the editor works, and says it at the start", async () => {
+    spies.push(
+      spyOn(console, "warn").mockImplementation(() => {}),
+      spyOn(indexedDB, "open").mockImplementation(() => {
+        throw new DOMException("no", "SecurityError");
+      }),
+    );
+    await startAutosave();
+    expect(status()).toEqual({ restorable: null, failed: true });
+    setPanX(0.1);
+    await flushAutosave();
+    executeCommand(new NewStateCommand());
+    expect(scene().layers).toHaveLength(1);
+    expect(await loadRestorableSession()).toBeNull();
+  });
+});

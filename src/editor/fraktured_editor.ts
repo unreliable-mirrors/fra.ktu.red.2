@@ -12,6 +12,7 @@ import { AddLayerCommand } from "./commands/layers/add_layer_command";
 import { LoadFileCommand } from "./commands/load_file_command";
 import { ActivateThingCommand } from "./commands/activate_thing_command";
 import { SetLayerFieldCommand } from "./commands/layers/set_layer_field_command";
+import { startAutosave } from "./helpers/autosave";
 import { keyboardShortcuts } from "../ktu/helpers/keyboard_shortcuts";
 
 export class FrakturedEditor {
@@ -21,13 +22,11 @@ export class FrakturedEditor {
   private lastDragX: number | null = null;
   private lastDragY: number | null = null;
   public constructor(canvasContainer: HTMLElement, uiContainer: HTMLElement) {
-    console.log(
-      "Initializing FrakturedEditor",
-      window.localStorage.getItem("autosavedState"),
-    );
+    console.log("Initializing FrakturedEditor");
     this.canvasContainer = canvasContainer;
     this.uiContainer = uiContainer;
     executeCommand(new NewStateCommand());
+    void startAutosave();
 
     const state = DataStore.getInstance().getStore("editorScene") as SceneState;
     this.canvasContainer.style.width = state.width + "px";

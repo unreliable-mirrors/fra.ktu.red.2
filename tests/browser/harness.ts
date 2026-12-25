@@ -3,7 +3,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import puppeteer, { type Browser, type ElementHandle, type Page } from "puppeteer-core";
+import puppeteer, { type Browser, type BrowserContext, type ElementHandle, type Page } from "puppeteer-core";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const DIST = join(ROOT, "dist");
@@ -126,8 +126,17 @@ export class Editor {
   errors: string[] = [];
   private constructor(readonly page: Page) {}
 
+  /** As a visitor of its own. */
   static async open(): Promise<Editor> {
-    const context = await browser.createBrowserContext();
+    return Editor.openIn(await browser.createBrowserContext());
+  }
+
+  /** For the same visitor. */
+  anotherTab(): Promise<Editor> {
+    return Editor.openIn(this.page.browserContext());
+  }
+
+  private static async openIn(context: BrowserContext): Promise<Editor> {
     const page = await context.newPage();
     page.setDefaultTimeout(TIMEOUT);
     await page.setViewport({ width: 1500, height: 1150 });

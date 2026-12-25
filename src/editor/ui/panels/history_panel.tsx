@@ -1,5 +1,5 @@
 import jsx from "texsaur";
-import { KTUComponent, SceneState } from "fra.ktu.red-component";
+import { KTUComponent } from "fra.ktu.red-component";
 import {
   canRedo,
   canUndo,
@@ -10,11 +10,10 @@ import {
 import { HistoryItemComponent } from "./components/history_item";
 import { keyboardShortcuts } from "../../../ktu/helpers/keyboard_shortcuts";
 import { NewStateCommand } from "../../commands/new_state_command";
-
-type RestorableSession = {
-  sceneState: SceneState;
-  dataAt: number | null;
-};
+import {
+  type AutosaveStatus,
+  loadRestorableSession,
+} from "../../helpers/autosave";
 
 class HistoryPanel extends KTUComponent {
   constructor(props: { binding?: string }) {
@@ -42,9 +41,11 @@ class HistoryPanel extends KTUComponent {
   }
 
   render(): Element {
-    const restorableSession = this.getRestorableSession();
+    const { restorable: restorableSession, failed } = this.bindingData[
+      "autosave"
+    ] as AutosaveStatus;
     const restoreSessionDate = this.formatSessionDate(
-      restorableSession?.dataAt ?? null,
+      restorableSession?.savedAt ?? null,
     );
 
     return (
@@ -90,6 +91,11 @@ class HistoryPanel extends KTUComponent {
             <span class="restore-session-date">{restoreSessionDate}</span>
           </div>
         ) : null}
+        {failed ? (
+          <div class="autosave-failed">
+            Your work isn't being autosaved. Use Save File to keep it.
+          </div>
+        ) : null}
         <div class="confirm-modal-overlay hidden">
           <div
             class="confirm-modal"
@@ -118,6 +124,7 @@ class HistoryPanel extends KTUComponent {
     return {
       commandsQueue: [],
       redoQueue: [],
+      autosave: { restorable: null, failed: false },
     };
   }
 
@@ -163,54 +170,11 @@ class HistoryPanel extends KTUComponent {
     this.restoreSession();
   }
 
-  restoreSession() {
-    const restorableSession = this.getRestorableSession();
-    if (!restorableSession) {
-      return;
+  async restoreSession() {
+    const scene = await loadRestorableSession();
+    if (scene) {
+      executeCommand(new NewStateCommand(scene));
     }
-    executeCommand(new NewStateCommand(restorableSession.sceneState));
-  }
-
-  getRestorableSession(): RestorableSession | null {
-    const rawSessionState = window.localStorage.getItem("lastSessionState");
-    if (rawSessionState === null) {
-      return null;
-    }
-
-    const parsedSession = this.parseJson(rawSessionState);
-    if (parsedSession === null) {
-      return null;
-    }
-
-    const normalizedSession =
-      typeof parsedSession === "string"
-        ? this.parseJson(parsedSession)
-        : parsedSession;
-    if (
-      normalizedSession === null ||
-      typeof normalizedSession !== "object" ||
-      Array.isArray(normalizedSession)
-    ) {
-      return null;
-    }
-
-    const maybeContainer = normalizedSession as Record<string, any>;
-    const sceneState =
-      maybeContainer.data && typeof maybeContainer.data === "object"
-        ? maybeContainer.data
-        : maybeContainer;
-
-    if (!sceneState || Array.isArray(sceneState)) {
-      return null;
-    }
-
-    const dataAt =
-      typeof maybeContainer.dataAt === "number" ? maybeContainer.dataAt : null;
-
-    return {
-      sceneState,
-      dataAt,
-    };
   }
 
   formatSessionDate(timestamp: number | null): string {
@@ -219,14 +183,6 @@ class HistoryPanel extends KTUComponent {
     }
 
     return new Date(timestamp).toLocaleString();
-  }
-
-  parseJson(payload: string): any | null {
-    try {
-      return JSON.parse(payload);
-    } catch (_error) {
-      return null;
-    }
   }
 }
 
