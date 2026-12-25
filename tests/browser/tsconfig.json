@@ -1,0 +1,9 @@
+{
+  // Kept apart from the site's tsconfig, so Bun's types aren't visible in src.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "types": ["bun"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
+  "include": ["."]
+}

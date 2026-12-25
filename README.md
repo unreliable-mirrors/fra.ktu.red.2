@@ -17,6 +17,7 @@ bun install
 bun run dev        # http://localhost:1420
 bun run test       # the commands, undo and redo; a few seconds
 bun run build      # types and the site, into dist/
+bun run test:browser   # the built site, in Chrome or Edge without a window; a minute or two
 bun run preview    # the built site
 ```
 
@@ -27,6 +28,11 @@ Every push to `master` is tested, built and published at fra.ktu.red.
 `tests/commands/` does, undoes and redoes every command in `src/editor/commands/`. A new command needs a
 case in `cases.ts`, or the tests fail. Known bugs are marked as expected to fail: when one is fixed, its
 test says so, and the mark comes off.
+
+`tests/browser/` opens the site in `dist/` as a visitor does, so build first. It needs Chrome or Edge, and finds
+them in the usual places or in `BROWSER_PATH`. `fixtures/` has a saved file for each shader and modulator: it has to
+open, export what the preview shows and save the same. For a new shader, `bun tests/browser/make_fixtures.ts` writes
+the missing file. The others stand for files that people have, so they are never made again.
 
 ### Changing the library
 

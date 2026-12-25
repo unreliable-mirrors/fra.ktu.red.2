@@ -26,4 +26,9 @@ jobs:
         run: bun run test
 
       - name: Build site
+        env:
+          VITE_BASE_PATH: /
         run: bun run build
+
+      - name: Test in a browser
+        run: bun run test:browser
