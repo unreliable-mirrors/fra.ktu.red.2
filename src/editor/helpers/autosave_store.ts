@@ -8,6 +8,11 @@ import { SceneState } from "fra.ktu.red-component";
  * - `media`: the content of `assets`, once for all sessions, by the hash that the scene uses.
  *
  * Every save is one transaction: all of it is stored, or nothing.
+ *
+ * What is older or newer is decided by `order`, not by the date, as clocks get corrected and two
+ * saves can have the same time. Each save gets a higher one than all before it, and at least its
+ * date, so that it fits those that have only that. The highest is in localStorage too: a page
+ * that is closed has no time to read the database, where another tab may have saved.
  */
 const DATABASE = "fraktured-autosave";
 
@@ -17,6 +22,10 @@ type SessionRecord = {
   savedAt: number | null;
   scene: string;
   assets: string[];
+  /** Missing in what was stored before there was one: then the date counts. */
+  order?: number;
+  /** The sessions that its tab could restore: other tabs leave them alone. */
+  offered?: string[];
 };
 
 export type SessionInfo = { id: string; savedAt: number | null };
@@ -25,6 +34,10 @@ export type SessionInfo = { id: string; savedAt: number | null };
 export type Snapshot = SessionInfo & {
   scene: string;
   assets: Record<string, string>;
+  /** The sessions that its tab can restore. */
+  offered: string[];
+  /** Only for one that isn't new: where it belongs. */
+  order?: number;
   /** From here on the browser finishes the save, even if the page is gone. */
   committed: boolean;
 };
@@ -33,11 +46,13 @@ export const takeSnapshot = (
   id: string,
   savedAt: number | null,
   scene: SceneState,
+  offered: string[] = [],
 ): Snapshot => ({
   id,
   savedAt,
   scene: JSON.stringify({ ...scene, assets: {} }),
   assets: { ...scene.assets },
+  offered,
   committed: false,
 });
 
@@ -105,19 +120,50 @@ const abort = (transaction?: IDBTransaction) => {
   }
 };
 
-const newestFirst = (a: SessionInfo, b: SessionInfo) =>
-  (b.savedAt ?? 0) - (a.savedAt ?? 0);
+const orderOf = ({ order, savedAt }: SessionRecord) => order ?? savedAt ?? 0;
+
+const newestFirst = (a: SessionRecord, b: SessionRecord) =>
+  orderOf(b) - orderOf(a);
+
+/** The highest order that this tab gave or saw. */
+let highest = 0;
+const HIGHEST_KEY = "autosaveOrder";
+
+const notice = (records: SessionRecord[]) => {
+  highest = Math.max(highest, ...records.map(orderOf));
+};
+
+const nextOrder = (savedAt: number | null): number => {
+  try {
+    const shared = Number(window.localStorage.getItem(HIGHEST_KEY)) || 0;
+    highest = Math.max(highest, shared);
+  } catch {
+    // Not allowed: what this tab knows has to do.
+  }
+  highest = Math.max(highest + 1, savedAt ?? 0);
+  try {
+    window.localStorage.setItem(HIGHEST_KEY, String(highest));
+  } catch {
+    // As above, or it is full.
+  }
+  return highest;
+};
+
+const isWhole = (stored: ReadonlySet<string>) => (record: SessionRecord) =>
+  record.assets.every((hash) => stored.has(hash));
 
 const put = (transaction: IDBTransaction, snapshot: Snapshot, media: string[]) => {
   for (const hash of media) {
     transaction.objectStore("media").put(snapshot.assets[hash], hash);
   }
-  const { id, savedAt, scene } = snapshot;
+  const { id, savedAt, scene, offered } = snapshot;
   const record: SessionRecord = {
     id,
     savedAt,
     scene,
     assets: Object.keys(snapshot.assets),
+    order: snapshot.order ?? nextOrder(savedAt),
+    offered,
   };
   transaction.objectStore("sessions").put(record);
   transaction.commit();
@@ -125,10 +171,11 @@ const put = (transaction: IDBTransaction, snapshot: Snapshot, media: string[]) =
 };
 
 /**
- * Stores the snapshot, and removes what isn't needed any more: all sessions but this one, those in
- * `keep` and the newest of the others, which may belong to another tab; and their media.
+ * Stores the snapshot, and removes what isn't needed any more: all sessions but this one, those
+ * that this tab offers, and the newest of the others; and their media. The newest may belong to
+ * another tab: one that isn't in `own`, those of this tab, goes first, and what it offers stays.
  */
-export async function save(snapshot: Snapshot, keep: string[]): Promise<void> {
+export async function save(snapshot: Snapshot, own: string[]): Promise<void> {
   // Without waiting if possible: the transactions run in the order in which they begin.
   const transaction = begin(database ?? (await open()), "readwrite");
   const done = finished(transaction);
@@ -140,10 +187,21 @@ export async function save(snapshot: Snapshot, keep: string[]): Promise<void> {
       result(sessions.getAll() as IDBRequest<SessionRecord[]>),
       result(media.getAllKeys() as IDBRequest<string[]>),
     ]);
+    notice(records);
+    const isStored = new Set(stored);
     const others = records
       .filter(({ id }) => id !== snapshot.id)
       .sort(newestFirst);
-    const newest = others.find(({ id }) => !keep.includes(id));
+    const candidates = others
+      .filter(({ id }) => !snapshot.offered.includes(id))
+      .filter(isWhole(isStored));
+    const newest =
+      candidates.find(({ id }) => !own.includes(id)) ?? candidates[0];
+    const isOther = newest && !own.includes(newest.id);
+    const keep = [
+      ...snapshot.offered,
+      ...((isOther && newest.offered) || []),
+    ];
     const kept = others.filter(
       (other) => other === newest || keep.includes(other.id),
     );
@@ -161,7 +219,6 @@ export async function save(snapshot: Snapshot, keep: string[]): Promise<void> {
         media.delete(hash);
       }
     }
-    const isStored = new Set(stored);
     put(
       transaction,
       snapshot,
@@ -205,8 +262,14 @@ export function saveAtOnce(
   }
 }
 
-/** The newest session, besides the one with the id `except`, of which nothing is missing. */
-export async function findNewest(except: string): Promise<SessionInfo | null> {
+/**
+ * The newest session, besides the one with the id `except`, of which nothing is missing: of those
+ * in `own` if there is one, or else of all.
+ */
+export async function findNewest(
+  except: string,
+  own: string[],
+): Promise<SessionInfo | null> {
   const transaction = begin(await open(), "readonly");
   const [records, stored] = await Promise.all([
     result(
@@ -218,13 +281,12 @@ export async function findNewest(except: string): Promise<SessionInfo | null> {
       transaction.objectStore("media").getAllKeys() as IDBRequest<string[]>,
     ),
   ]);
-  const isStored = new Set(stored);
-  const newest = records
-    .sort(newestFirst)
-    .find(
-      ({ id, assets }) =>
-        id !== except && assets.every((hash) => isStored.has(hash)),
-    );
+  notice(records);
+  const whole = records
+    .filter(({ id }) => id !== except)
+    .filter(isWhole(new Set(stored)))
+    .sort(newestFirst);
+  const newest = whole.find(({ id }) => own.includes(id)) ?? whole[0];
   return newest ? { id: newest.id, savedAt: newest.savedAt } : null;
 }
 

@@ -32,9 +32,9 @@ const read = (
 
 /**
  * Moves the session that would have been offered. Only when it is safely stored it is removed
- * from localStorage; what can't be read stays there.
+ * from localStorage; what can't be read stays there. `own` are the sessions of this tab, which stay.
  */
-export async function bringOverFromLocalStorage(): Promise<void> {
+export async function bringOverFromLocalStorage(own: string[]): Promise<void> {
   const found = KEYS.map((key) => {
     const text = window.localStorage.getItem(key);
     return { key, text, session: text === null ? null : read(text) };
@@ -45,7 +45,10 @@ export async function bringOverFromLocalStorage(): Promise<void> {
 
   const { scene, savedAt } = found[0].session!;
   // The same id if this is interrupted and done again.
-  await save(takeSnapshot(`localStorage-${savedAt}`, savedAt, scene), []);
+  const id = `localStorage-${savedAt}`;
+  const snapshot = takeSnapshot(id, savedAt, scene, own);
+  // It isn't newer than what was stored since then.
+  await save({ ...snapshot, order: savedAt ?? 0 }, own);
 
   for (const { key, text } of found) {
     // An older version of the editor in another tab may have saved since.

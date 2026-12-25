@@ -1,5 +1,5 @@
 import { resetScene, savedScene, scene, store } from "./scene";
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { SceneState } from "fra.ktu.red-component";
 import {
   executeCommand,
@@ -45,7 +45,7 @@ async function stored() {
     hashes.map((hash, i) => [hash as string, contents[i] as string]),
   );
   const scenes = sessions
-    .sort((a, b) => b.savedAt - a.savedAt)
+    .sort((a, b) => (b.order ?? b.savedAt) - (a.order ?? a.savedAt))
     .map(({ scene, assets }): SceneState => ({
       ...JSON.parse(scene),
       assets: Object.fromEntries(
@@ -73,17 +73,23 @@ async function reopen() {
   await flushAutosave();
   store.setStore("autosave", undefined);
   executeCommand(new NewStateCommand());
-  await settle();
+  await flushAutosave();
   store.setStore("autosave", undefined);
   await startAutosave();
 }
-const settle = () => Bun.sleep(5);
+
+/** The computer's clock, until the test ends. */
+function setClock(now: () => number) {
+  spies.push(spyOn(Date, "now").mockImplementation(now));
+}
+
+beforeAll(() => startAutosave());
 
 beforeEach(async () => {
   resetScene();
   await flushAutosave();
   startAutosaveSession();
-  await settle();
+  await flushAutosave();
   await result(indexedDB.deleteDatabase(DATABASE));
   store.setStore("autosave", undefined);
 });
@@ -139,25 +145,31 @@ describe("gathering", () => {
       setPanX(i / 100);
     }
     expect(transactions).not.toHaveBeenCalled();
-    await Bun.sleep(700);
+    while (transactions.mock.calls.length === 0) {
+      await Bun.sleep(10);
+    }
+    await flushAutosave();
     expect(transactions).toHaveBeenCalledTimes(1);
     expect((await stored()).scenes[0]).toEqual(savedScene());
   });
 
   test("a long drag is saved on the way", async () => {
-    for (let i = 1; i <= 16; i++) {
+    // It never rests, so without a save on the way this runs out of time.
+    for (let i = 1; (await stored()).sessions.length === 0; i++) {
       setPanX(i / 100);
       await Bun.sleep(50);
     }
-    expect((await stored()).sessions).toHaveLength(1);
   });
 
   test("a page that goes away saves at once", async () => {
     await startAutosave();
     setPanX(0.1);
+    const left = savedScene();
     window.dispatchEvent(new Event("pagehide"));
-    await settle();
-    expect((await stored()).scenes[0]).toEqual(savedScene());
+    // If it is saved only now, this is in it.
+    scene().name = "too late";
+    await flushAutosave();
+    expect((await stored()).scenes[0]).toEqual(left);
   });
 
   test("and also what it was just about to save, with its picture", async () => {
@@ -189,7 +201,18 @@ describe("media", () => {
     expect(puts.mock.calls.filter(([value]) => typeof value === "string")).toHaveLength(1);
   });
 
-  test("are shared by two sessions, and go with the last one", async () => {
+  const clocks: Record<string, () => () => number> = {
+    running: () => Date.now,
+    // Sessions saved within the same millisecond.
+    "standing still": () => () => 1_800_000_000_000,
+    // Corrected again and again: every session seems older than the one before.
+    "going back": () => {
+      let now = 1_800_000_000_000;
+      return () => (now -= 60_000);
+    },
+  };
+  test.each(Object.keys(clocks))("are shared by two sessions, and go with the last one, with the clock %s", async (clock) => {
+    setClock(clocks[clock]!());
     loadFile("AAAA");
     executeCommand(new NewStateCommand(savedScene()));
     setPanX(0.1);
@@ -202,10 +225,9 @@ describe("media", () => {
       executeCommand(new NewStateCommand());
       executeCommand(new SetSceneFieldCommand("name", "empty " + i));
       await flushAutosave();
-      await settle();
     }
-    const { sessions, media } = await stored();
-    expect(sessions).toHaveLength(3);
+    const { scenes, media } = await stored();
+    expect(scenes.map(({ name }) => name)).toEqual(["empty 2", "empty 1", "empty 0"]);
     expect(media).toEqual({});
   });
 
@@ -233,12 +255,94 @@ describe("the last session", () => {
     setPanX(0.1);
     const before = savedScene();
     executeCommand(new NewStateCommand());
-    await settle();
+    // At once: it may still be on its way to the database.
     expect(await loadRestorableSession()).toEqual(before);
     // Nothing was done in the new one: the offer stays.
     executeCommand(new NewStateCommand());
-    await settle();
     expect(await loadRestorableSession()).toEqual(before);
+  });
+
+  test("Restore right after New File gives that file, not the one offered before", async () => {
+    setPanX(0.1);
+    executeCommand(new NewStateCommand());
+    await flushAutosave();
+    executeCommand(new SetSceneFieldCommand("name", "second"));
+    executeCommand(new NewStateCommand());
+    expect((await loadRestorableSession())!.name).toBe("second");
+  });
+
+  test("a file on its way to the database isn't removed by the next one", async () => {
+    await save(takeSnapshot("other tab", Date.now() + 60_000, savedScene()), []);
+    executeCommand(new SetSceneFieldCommand("name", "first"));
+    executeCommand(new NewStateCommand());
+    executeCommand(new SetSceneFieldCommand("name", "second"));
+    expect((await loadRestorableSession())!.name).toBe("first");
+  });
+
+  test.each([0, -3_600_000])("is the one saved last, with the clock changed by %d ms", async (change) => {
+    const start = Date.now();
+    setClock(() => start);
+    await save(takeSnapshot("z before", Date.now(), savedScene()), []);
+    setClock(() => start + change);
+    await save(takeSnapshot("a after", Date.now(), savedScene()), []);
+    await save(takeSnapshot("m last", Date.now(), savedScene()), []);
+    await startAutosave();
+    expect(status()!.restorable!.id).toBe("m last");
+  });
+
+  test("is the one of the page that closed last, though it couldn't read what another tab stored", async () => {
+    const start = Date.now();
+    await startAutosave();
+    setPanX(0.1);
+    await flushAutosave();
+    // Another tab saves more often, and the clock goes back.
+    const theirs = (await stored()).sessions[0].order + 90_000;
+    const other = { ...takeSnapshot("other tab", start, savedScene()), order: theirs };
+    await save(other, []);
+    window.localStorage.setItem("autosaveOrder", String(theirs));
+    setClock(() => start - 3_600_000);
+    setPanX(0.2);
+    window.dispatchEvent(new Event("pagehide"));
+    await flushAutosave();
+    const { sessions } = await stored();
+    expect(sessions).toHaveLength(2);
+    expect(sessions[0].id).not.toBe("other tab");
+    expect(sessions[0].order).toBe(theirs + 1);
+  });
+
+  test("is found by its date in a database from before there was an order", async () => {
+    await save(takeSnapshot("any", 1, savedScene()), []);
+    const db = await result(indexedDB.open(DATABASE, 1));
+    const sessions = db.transaction("sessions", "readwrite").objectStore("sessions");
+    const { order: _order, offered: _offered, ...old } = await result(sessions.get("any"));
+    // The clock was ahead then, and is right by now.
+    const future = Date.now() + 3_600_000;
+    sessions.put({ ...old, id: "older", savedAt: future - 1 });
+    await result(sessions.put({ ...old, id: "newer", savedAt: future }));
+    await result(sessions.delete("any"));
+    db.close();
+    await startAutosave();
+    expect(status()!.restorable).toEqual({ id: "newer", savedAt: future });
+    setPanX(0.1);
+    await flushAutosave();
+    const { sessions: after } = await stored();
+    expect(after.slice(1).map(({ id }) => id)).toEqual(["newer", "older"]);
+    expect(after[0].savedAt).toBeLessThan(future);
+  });
+
+  test("a restored one is stored again, so that both stay within reach", async () => {
+    const panel = HistoryPanelComponent({
+      binding: "commandsQueue,redoQueue,autosave",
+    }) as Element & { restoreSession(): Promise<void> };
+    executeCommand(new SetSceneFieldCommand("name", "first"));
+    executeCommand(new NewStateCommand());
+    executeCommand(new SetSceneFieldCommand("name", "second"));
+    await panel.restoreSession();
+    expect(scene().name).toBe("first");
+    await panel.restoreSession();
+    expect(scene().name).toBe("second");
+    await panel.restoreSession();
+    expect(scene().name).toBe("first");
   });
 
   test("stays offered while the new one is edited", async () => {
@@ -277,6 +381,36 @@ describe("the last session", () => {
     expect(ids).toContain("other tab");
   });
 
+  test("another tab's session stays after several files in this one", async () => {
+    await save(takeSnapshot("other tab", Date.now(), savedScene()), []);
+    for (const name of ["one", "two", "three", "four"]) {
+      executeCommand(new SetSceneFieldCommand("name", name));
+      await flushAutosave();
+      executeCommand(new NewStateCommand());
+    }
+    expect((await stored()).sessions.map(({ id }) => id)).toContain("other tab");
+    expect((await loadRestorableSession())!.name).toBe("four");
+  });
+
+  test("what another tab offers stays too", async () => {
+    await save(takeSnapshot("its last", Date.now(), savedScene()), []);
+    await save(takeSnapshot("its current", Date.now(), savedScene(), ["its last"]), []);
+    setPanX(0.1);
+    await flushAutosave();
+    const ids = (await stored()).sessions.map(({ id }) => id);
+    expect(ids).toHaveLength(3);
+    expect(ids).toContain("its last");
+  });
+
+  test("of this tab is offered after a reload, not a newer one of another tab", async () => {
+    executeCommand(new SetSceneFieldCommand("name", "mine"));
+    await flushAutosave();
+    const theirs = { ...savedScene(), name: "theirs" };
+    await save(takeSnapshot("other tab", Date.now() + 1000, theirs), []);
+    await reopen();
+    expect((await loadRestorableSession())!.name).toBe("mine");
+  });
+
   test("that another tab removed: the newest one is offered instead", async () => {
     await save(takeSnapshot("newest", 5, savedScene()), []);
     store.setStore("autosave", {
@@ -313,7 +447,8 @@ describe("moving over from localStorage", () => {
     await startAutosave();
     expect(status()!.restorable!.savedAt).toBe(2000);
     expect(await loadRestorableSession()).toEqual(expected);
-    expect(window.localStorage.length).toBe(0);
+    expect(window.localStorage.getItem("autosavedState")).toBeNull();
+    expect(window.localStorage.getItem("lastSessionState")).toBeNull();
   });
 
   test("only a last session, as JSON inside JSON", async () => {

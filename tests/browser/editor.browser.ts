@@ -316,7 +316,14 @@ describe("New File and Open File over a scene with something in it (#24)", () =>
 
 describe("the autosave", () => {
   const restore = async (editor: Editor, name: string) => {
-    await editor.click("Restore Session");
+    // With two tabs: one that isn't shown can't be clicked.
+    await editor.page.bringToFront();
+    // Found and clicked in one step: the panel is drawn again when a save ends.
+    await editor.page.waitForFunction(() => {
+      const button = document.querySelector<HTMLElement>(".restore-session-row button");
+      button?.click();
+      return !!button;
+    });
     await editor.page.waitForFunction(
       (name) => document.querySelector<HTMLInputElement>("#file-info-panel input")?.value === name,
       {},
@@ -339,6 +346,12 @@ describe("the autosave", () => {
       db.close();
       return { names: names.sort(), media };
     });
+
+  /** Waits until the first session of a visitor is stored. */
+  const isStored = async (editor: Editor, name: string) => {
+    await editor.page.waitForFunction(async () => (await indexedDB.databases()).length > 0);
+    while (!(await stored(editor)).names.includes(name)) await Bun.sleep(50);
+  };
 
   // More than the 5 MB of localStorage, where the autosave was before.
   inEditor("a scene over 5 MB survives a reload right after an edit", async (editor) => {
@@ -427,6 +440,54 @@ describe("the autosave", () => {
     expect((await stored(editor)).names).toEqual(["one 2", "two 2"]);
     expect(other.errors).toEqual([]);
     await other.close();
+  });
+
+  inEditor("after a reload each of two tabs offers its own session, and none is lost by the edits of the other", async (editor) => {
+    const other = await editor.anotherTab();
+    await editor.setInfo("Name", "one");
+    await isStored(editor, "one");
+    await editor.load();
+    await editor.page.waitForSelector(".restore-session-row");
+    // Newer than the other's, and reloaded before the half second is over.
+    await other.setInfo("Name", "two");
+    await other.load();
+    await editor.load();
+    await other.page.waitForSelector(".restore-session-row");
+    await editor.page.waitForSelector(".restore-session-row");
+    await editor.page.bringToFront();
+    for (const name of ["one a", "one b", "one c"]) {
+      await editor.setInfo("Name", name);
+      await editor.newFile();
+    }
+    await restore(editor, "one c");
+    await restore(other, "two");
+    expect(other.errors).toEqual([]);
+    await other.close();
+  });
+
+  inEditor("a clock that goes back doesn't change which session is offered", async (editor) => {
+    await editor.page.evaluateOnNewDocument(() => {
+      const start = Number(sessionStorage.getItem("clock") ?? 1_800_000_000_000) - 60_000;
+      sessionStorage.setItem("clock", String(start));
+      Date.now = () => start;
+    });
+    await editor.load();
+    await editor.setInfo("Name", "first");
+    await isStored(editor, "first");
+    for (const name of ["second", "third"]) {
+      await editor.load();
+      await editor.page.waitForSelector(".restore-session-row");
+      await editor.setInfo("Name", name);
+    }
+    // A new tab doesn't know which ones were of the other.
+    const next = await editor.anotherTab();
+    await editor.load();
+    await next.load();
+    await next.page.waitForSelector(".restore-session-row");
+    await restore(next, "third");
+    await restore(editor, "third");
+    expect(next.errors).toEqual([]);
+    await next.close();
   });
 });
 

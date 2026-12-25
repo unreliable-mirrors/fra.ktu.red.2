@@ -13,6 +13,7 @@ import { NewStateCommand } from "../../commands/new_state_command";
 import {
   type AutosaveStatus,
   loadRestorableSession,
+  scheduleAutosave,
 } from "../../helpers/autosave";
 
 class HistoryPanel extends KTUComponent {
@@ -174,6 +175,8 @@ class HistoryPanel extends KTUComponent {
     const scene = await loadRestorableSession();
     if (scene) {
       executeCommand(new NewStateCommand(scene));
+      // Before any edit: what is offered now is the scene that it replaced.
+      scheduleAutosave();
     }
   }
 

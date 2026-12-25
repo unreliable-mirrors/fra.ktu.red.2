@@ -41,6 +41,15 @@ const newSession = (): Session => ({
 });
 
 let session = newSession();
+/** The ids of the earlier sessions of this tab, also from before a reload. */
+let own: string[] = [];
+const OWN_KEY = "autosaveSessions";
+/** More than there are ever stored. */
+const OWN_MAX = 20;
+/** False until the database was asked for the session to offer. */
+let isOfferKnown = false;
+/** Resolves when the session before this one is offered, if it was ever edited. */
+let offering: Promise<void> = Promise.resolve();
 let timer: ReturnType<typeof setTimeout> | null = null;
 /** The snapshots on their way to the database, oldest first. */
 const saving = new Map<Snapshot, { session: Session; done: Promise<void> }>();
@@ -60,12 +69,26 @@ const setFailed = (failed: boolean) => {
   }
 };
 
+/** What the user can restore, or could in a moment. None of it may be removed. */
+const offeredIds = (): string[] => {
+  const { restorable } = status();
+  const ids = new Set([...saving.values()].map(({ session }) => session.id));
+  if (restorable) {
+    ids.add(restorable.id);
+  }
+  if (!isOfferKnown) {
+    own.forEach((id) => ids.add(id));
+  }
+  return [...ids];
+};
+
 const snapshotOf = (of: Session): Snapshot => {
   of.isDirty = false;
   return takeSnapshot(
     of.id,
     Date.now(),
     DataStore.getInstance().getStore("editorScene") as SceneState,
+    offeredIds().filter((id) => id !== of.id),
   );
 };
 
@@ -99,8 +122,7 @@ const follow = (
 
 const start = (of: Session): Promise<void> => {
   const snapshot = snapshotOf(of);
-  const offered = status().restorable;
-  return follow(snapshot, of, save(snapshot, offered ? [offered.id] : []));
+  return follow(snapshot, of, save(snapshot, own));
 };
 
 const stopTimer = () => {
@@ -137,6 +159,7 @@ export async function flushAutosave(): Promise<void> {
   while (saving.size > 0) {
     await settled();
   }
+  await offering;
 }
 
 /** Another scene is about to replace this one, which stays restorable if it was ever edited. */
@@ -147,14 +170,43 @@ export function startAutosaveSession(): void {
   if (previous.isDirty) {
     void start(previous);
   }
-  void settled().then(() => {
+  own = [...own, previous.id].slice(-OWN_MAX);
+  const offer = () => {
     if (previous.savedAt !== null) {
       setStatus({
         restorable: { id: previous.id, savedAt: previous.savedAt },
       });
     }
-  });
+  };
+  if (saving.size > 0) {
+    offering = settled().then(offer);
+  } else {
+    offer();
+  }
 }
+
+/**
+ * The sessions of this tab from before a reload. While the page is open they aren't in
+ * sessionStorage, as a duplicated tab gets a copy of that and would take them for its own.
+ */
+const takeOwn = (): string[] => {
+  try {
+    const ids = JSON.parse(window.sessionStorage.getItem(OWN_KEY) ?? "[]");
+    window.sessionStorage.removeItem(OWN_KEY);
+    return ids;
+  } catch {
+    return [];
+  }
+};
+
+const leaveOwn = () => {
+  try {
+    const ids = JSON.stringify([...own, session.id]);
+    window.sessionStorage.setItem(OWN_KEY, ids);
+  } catch {
+    // Then the newest session of all tabs is offered.
+  }
+};
 
 /** The page is hidden or closed, and may never run again. */
 const onLeaving = () => {
@@ -171,7 +223,7 @@ const onLeaving = () => {
     void follow(
       snapshot,
       session,
-      saveAtOnce(snapshot, session.media) ?? save(snapshot, []),
+      saveAtOnce(snapshot, session.media) ?? save(snapshot, own),
     );
   }
 };
@@ -183,15 +235,26 @@ export async function startAutosave(): Promise<void> {
       onLeaving();
     }
   });
-  window.addEventListener("pagehide", onLeaving);
+  window.addEventListener("pagehide", () => {
+    leaveOwn();
+    onLeaving();
+  });
+  // The page is back as it was, with its own list.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      takeOwn();
+    }
+  });
+  own = [...takeOwn(), ...own];
   try {
-    await bringOverFromLocalStorage();
+    await bringOverFromLocalStorage(own);
   } catch (error) {
     console.warn("The last session couldn't be moved:", error);
     setFailed(true);
   }
   try {
-    const restorable = await findNewest(session.id);
+    const restorable = await findNewest(session.id, own);
+    isOfferKnown = true;
     // Unless a file was started in the meantime.
     if (!status().restorable) {
       setStatus({ restorable });
@@ -204,15 +267,16 @@ export async function startAutosave(): Promise<void> {
 
 /** The scene that the history panel offers, or null if it is gone. */
 export async function loadRestorableSession(): Promise<SceneState | null> {
-  const { restorable } = status();
-  if (!restorable) {
-    return null;
-  }
   try {
+    // First: the scene that was just replaced may be on its way, and is the one to offer.
     await flushAutosave();
+    const { restorable } = status();
+    if (!restorable) {
+      return null;
+    }
     const scene = await load(restorable.id);
     if (!scene) {
-      setStatus({ restorable: await findNewest(session.id) });
+      setStatus({ restorable: await findNewest(session.id, own) });
     }
     return scene;
   } catch (error) {
