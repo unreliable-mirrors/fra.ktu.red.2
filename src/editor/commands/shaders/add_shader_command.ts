@@ -10,6 +10,7 @@ import {
   CrossesShader,
   DataStore,
   DisplayLayerState,
+  HalftoneShader,
   HLinesShader,
   HNoiseShader,
   HSBBlurShader,
@@ -78,6 +79,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "hlines":
           shaderState = HLinesShader.getDefaultState("editorScene");
+          break;
+        case "halftone":
+          shaderState = HalftoneShader.getDefaultState("editorScene");
           break;
         case "hsb_blur":
           shaderState = HSBBlurShader.getDefaultState("editorScene");
