@@ -165,18 +165,20 @@ describe("what the commands do", () => {
   });
 
   // The buttons are guarded, so this doesn't happen by clicking.
-  test.failing("moving the last shader up changes nothing", () => {
+  test("moving the last shader up changes nothing", () => {
     const before = snapshot();
     executeCommand(new MoveShaderUpCommand(13));
-    expect(snapshot()).toEqual(before); // an empty place appears in the list
+    expect(snapshot()).toEqual(before);
+    undoCommand();
+    expect(snapshot()).toEqual(before);
   });
 
   // The buttons are guarded here too.
-  test.failing("undoing a move down of the first shader changes nothing", () => {
+  test("undoing a move down of the first shader changes nothing", () => {
     const before = snapshot();
     executeCommand(new MoveShaderDownCommand(11));
     undoCommand();
-    expect(snapshot()).toEqual(before); // it moves up
+    expect(snapshot()).toEqual(before);
   });
 
   test("ActivateThingCommand selects, and stays out of the history", () => {

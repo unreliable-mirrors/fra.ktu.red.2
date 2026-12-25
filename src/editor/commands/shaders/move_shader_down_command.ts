@@ -1,10 +1,11 @@
-import { DataStore, ShaderLayerState } from "fra.ktu.red-component";
 import { ICommand } from "../icommand";
+import { moveShader } from "../../helpers/move_shader";
 
 export class MoveShaderDownCommand implements ICommand {
   historyLabel = "MoveShaderDownCommand";
   shaderId: number;
   destinationLayerId?: number;
+  moved = false;
 
   constructor(shaderId: number, destinationLayerId?: number) {
     this.shaderId = shaderId;
@@ -12,58 +13,12 @@ export class MoveShaderDownCommand implements ICommand {
   }
 
   execute() {
-    let shaders: ShaderLayerState[];
-    if (this.destinationLayerId !== undefined) {
-      shaders = DataStore.getInstance().getStore(
-        "editorScene.layers.!" + this.destinationLayerId + ".shaders",
-      ) as ShaderLayerState[];
-    } else {
-      shaders = DataStore.getInstance().getStore(
-        "editorScene.shaders",
-      ) as ShaderLayerState[];
-    }
-    if (shaders && Array.isArray(shaders)) {
-      const index = shaders.findIndex((s) => s.id === this.shaderId);
-      if (index > 0) {
-        const temp = shaders[index - 1];
-        shaders[index - 1] = shaders[index];
-        shaders[index] = temp;
-        if (this.destinationLayerId !== undefined) {
-          DataStore.getInstance().touch(
-            "editorScene.layers.!" + this.destinationLayerId,
-          );
-        } else {
-          DataStore.getInstance().touch("editorScene.shaders");
-        }
-      }
-    }
+    this.moved = moveShader(this.shaderId, -1, this.destinationLayerId);
   }
 
   revert() {
-    let shaders: ShaderLayerState[];
-    if (this.destinationLayerId !== undefined) {
-      shaders = DataStore.getInstance().getStore(
-        "editorScene.layers.!" + this.destinationLayerId,
-      ) as ShaderLayerState[];
-    } else {
-      shaders = DataStore.getInstance().getStore(
-        "editorScene.shaders",
-      ) as ShaderLayerState[];
-    }
-    if (shaders && Array.isArray(shaders)) {
-      const index = shaders.findIndex((s) => s.id === this.shaderId);
-      if (index < shaders.length - 1) {
-        const temp = shaders[index + 1];
-        shaders[index + 1] = shaders[index];
-        shaders[index] = temp;
-        if (this.destinationLayerId !== undefined) {
-          DataStore.getInstance().touch(
-            "editorScene.layers.!" + this.destinationLayerId + ".shaders",
-          );
-        } else {
-          DataStore.getInstance().touch("editorScene.shaders");
-        }
-      }
+    if (this.moved) {
+      moveShader(this.shaderId, 1, this.destinationLayerId);
     }
   }
 }

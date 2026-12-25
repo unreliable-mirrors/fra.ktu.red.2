@@ -47,8 +47,6 @@ const LAYER_SHADERS = "editorScene.layers.!2.shaders";
 const select = (id: number) => store.setStore("activeThingId", id);
 
 const lastOneSelection = "removing the only one forgets what was selected";
-const layerShaderMove =
-  "undo looks for the shaders in the layer itself, and does nothing";
 
 /** Every undoable command, by class name: each case is done, undone and redone. */
 export const undoable: Record<string, Case[]> = {
@@ -162,8 +160,6 @@ export const undoable: Record<string, Case[]> = {
     {
       name: "of a layer",
       command: () => new MoveShaderDownCommand(23, 2),
-      undoFails: layerShaderMove,
-      redoFails: layerShaderMove,
     },
   ],
   MoveShaderUpCommand: [
@@ -171,8 +167,6 @@ export const undoable: Record<string, Case[]> = {
     {
       name: "of a layer",
       command: () => new MoveShaderUpCommand(21, 2),
-      undoFails: layerShaderMove,
-      redoFails: layerShaderMove,
     },
   ],
   RemoveShaderCommand: [
