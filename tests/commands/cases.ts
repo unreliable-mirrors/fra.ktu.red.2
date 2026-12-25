@@ -329,7 +329,7 @@ export const notUndoable: Record<string, () => ICommand> = {
   SaveStateCommand: () => new SaveStateCommand(),
 };
 
-/** They change nothing in the scene, but do enter the history: a bug, see history.test.ts. */
+/** They change nothing in the scene, and stay out of the history too: see history.test.ts. */
 export const exporting: Record<string, () => ICommand> = {
   ExportFrameCommand: () => new ExportFrameCommand(),
   ExportSequenceCommand: () => new ExportSequenceCommand("zip"),

@@ -72,7 +72,7 @@ describe("every command has a test", () => {
         for (const instance of made) {
           expect(instance).toBeInstanceOf(command);
           expect(instance.undoable !== false, "undoable").toBe(
-            !(command.name in notUndoable),
+            !(command.name in { ...notUndoable, ...exporting }),
           );
         }
       }

@@ -3,6 +3,7 @@ import { ICommand } from "./icommand";
 
 export class ExportSequenceCommand implements ICommand {
   historyLabel = "ExportSequenceCommand";
+  undoable?: boolean | undefined = false;
   format: string;
   constructor(format: string) {
     this.format = format;

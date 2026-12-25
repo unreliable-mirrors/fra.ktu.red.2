@@ -3,6 +3,7 @@ import { ICommand } from "./icommand";
 
 export class ExportFrameCommand implements ICommand {
   historyLabel = "ExportFrameCommand";
+  undoable?: boolean | undefined = false;
   constructor() {}
   execute(): void {
     void exportFrame("editorScene");

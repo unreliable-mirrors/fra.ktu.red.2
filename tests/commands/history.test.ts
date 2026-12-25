@@ -222,9 +222,8 @@ describe("going through the history", () => {
     expect(canRedo()).toBe(false);
   });
 
-  // An export counts as an edit: undo then does nothing, and what could be redone is lost.
   for (const [name, make] of Object.entries(exporting)) {
-    test.failing(`${name} leaves the history alone`, () => {
+    test(`${name} leaves the history alone`, () => {
       const { commands } = fiveEdits();
       undoCommand(commands[3]);
       executeCommand(make());
