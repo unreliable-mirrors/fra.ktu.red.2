@@ -25,6 +25,18 @@ export class FrakturedEditor {
     console.log("Initializing FrakturedEditor");
     this.canvasContainer = canvasContainer;
     this.uiContainer = uiContainer;
+
+    // A replaced scene is announced part by part, in the order in which somebody first listened to
+    // them. The lists come first: when the size changes everything is drawn again, which fails for
+    // what is only in the old scene.
+    for (const list of ["layers", "shaders", "modulators"]) {
+      EventDispatcher.getInstance().addEventListener(
+        "editorScene." + list,
+        "update",
+        () => {},
+      );
+    }
+
     executeCommand(new NewStateCommand());
     void startAutosave();
 

@@ -35,7 +35,8 @@ class EditorUI extends KTUComponent {
         <div class="panel-container right-ui">
           <LayersPanelComponent binding="editorScene.layers" />
           <ShadersPanelComponent binding="editorScene.shaders" />
-          <ModulatorsPanelComponent binding="instances.editorScene.modulators" />
+          {/* The scene's, so that its items change with it, and the running ones, whose values they show. */}
+          <ModulatorsPanelComponent binding="editorScene.modulators,instances.editorScene.modulators" />
         </div>
         <ExportOverlayComponent binding="instances.editorScene.exporting" />
         <ShortcutsOverlayComponent />

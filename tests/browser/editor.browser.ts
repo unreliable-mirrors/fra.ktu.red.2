@@ -208,38 +208,60 @@ function knownBug<T>(name: string, { should, does }: { should: T; does: T }, obs
 }
 
 const SCENE_SIGNALS = ["width", "height", "mouseX", "mouseY", "elapsedTime", "elapsedRatio"].map((name) => `scene.${name}`);
-const NO_ID = "Cannot read properties of undefined (reading 'id')";
 
-describe("New File (#24)", () => {
-  // The old modulator's item in the panel is drawn again after its modulator is gone, which stops the change half-way.
-  knownBug(
-    "New File fails when the scene has a modulator, and the modulator stays in Signals",
-    {
-      should: { errors: [], signals: SCENE_SIGNALS },
-      does: { errors: [NO_ID], signals: [...SCENE_SIGNALS, "modulator.lfo_2"] },
-    },
-    async (editor) => {
-      await show(editor, parse("modulator_lfo"));
+describe("New File and Open File over a scene with something in it (#24)", () => {
+  inEditor("New File removes a modulator, also from Signals", async (editor) => {
+    await show(editor, parse("modulator_lfo"));
+    await editor.newFile();
+    await editor.frames();
+    expect(await editor.signals()).toEqual(SCENE_SIGNALS);
+    expect(await editor.page.$$("modulator-item")).toHaveLength(0);
+    expect(await editor.layers()).toHaveLength(1);
+    await editor.newFile();
+    await editor.click("lfo", "modulators-panel");
+    await editor.frames();
+    expect(await editor.signals()).toEqual([...SCENE_SIGNALS, "modulator.lfo_1"]);
+  });
+
+  inEditor("opening a file replaces the modulators, and the new ones run", async (editor) => {
+    await show(editor, parse("modulator_ring"));
+    const start = await show(editor, parse("modulator_lfo"));
+    expect(await editor.signals()).toEqual([...SCENE_SIGNALS, "modulator.lfo_2"]);
+    expect(await editor.page.$$eval("modulator-item .title", (titles) => titles.map((title) => title.textContent))).toEqual(["lfo_2"]);
+    for (let i = 0; i < 5; i++) await editor.page.click("#skip-next");
+    await editor.frames();
+    expect((await editor.preview()).differs(start)).toBeGreaterThan(0.1);
+  });
+
+  // Its settings are drawn too when something is selected, and those of a shader on a layer are inside two items.
+  const selected = {
+    "a layer": ["shader_negative", "layers-panel layer-item:first-child .title"],
+    "a shader on a layer": ["shader_mask_to", "layers-panel shader-item .title"],
+    "a shader on the scene": ["shader_mask_to", "shaders-panel shader-item .title"],
+    "a modulator": ["modulator_lfo", "modulators-panel modulator-item .title"],
+  } as const;
+  for (const [thing, [file, title]] of Object.entries(selected)) {
+    inEditor(`with ${thing} selected`, async (editor) => {
+      const select = async () => {
+        await show(editor, parse(file));
+        if (title.includes("layers-panel shader-item")) await editor.page.click("layers-panel layer-item:first-child .title");
+        await editor.page.click(title);
+        await editor.page.waitForSelector(`${title.split(" ")[0]} .active .settings`);
+      };
+      await select();
       await editor.newFile();
       await editor.frames();
-      return { errors: editor.errors, signals: await editor.signals() };
-    },
-  );
+      expect(await editor.layers()).toHaveLength(1);
+      expect(await editor.page.$$("shader-item, modulator-item, #uiContainer .settings")).toHaveLength(0);
 
-  // Opening replaces the scene in the same way. The new modulators never start, so nothing in the new scene moves.
-  knownBug(
-    "opening a file fails when the scene has a modulator, and the new modulators don't run",
-    {
-      should: { errors: [], signals: [...SCENE_SIGNALS, "modulator.ring_2"] },
-      does: { errors: [NO_ID], signals: [...SCENE_SIGNALS, "modulator.lfo_2"] },
-    },
-    async (editor) => {
-      await show(editor, parse("modulator_lfo"));
-      await show(editor, parse("modulator_ring"));
-      return { errors: editor.errors, signals: await editor.signals() };
-    },
-  );
-
+      await select();
+      const scene = parse("modulator_ring");
+      await show(editor, scene);
+      expect(await editor.layers()).toEqual(scene.layers.map((layer) => layer.name).reverse());
+      expect(await editor.page.$$("shader-item, #uiContainer .settings")).toHaveLength(0);
+      expect((await editor.save()).scene).toEqual(scene);
+    });
+  }
 });
 
 describe("the autosave", () => {

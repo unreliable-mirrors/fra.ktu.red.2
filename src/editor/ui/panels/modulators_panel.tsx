@@ -1,7 +1,6 @@
 import jsx from "texsaur";
 import {
   AVAILABLE_MODULATORS,
-  DataStore,
   KTUComponent,
 } from "fra.ktu.red-component";
 import { AddModulatorButtonComponent } from "./components/modulators/add_modulator_button";
@@ -30,7 +29,7 @@ class ModulatorsPanel extends KTUComponent {
             )}
           </div>
           <div className="modulatorsList">
-            {[...DataStore.getInstance().getStore("editorScene.modulators")]
+            {[...this.bindingData["editorScene.modulators"]]
               .reverse()
               .map((modulator: any) => (
                 <ModulatorItemComponent
@@ -41,12 +40,6 @@ class ModulatorsPanel extends KTUComponent {
         </div>
       </div>
     );
-  }
-
-  defaultBinding(): Record<string, any> {
-    return {
-      "instances.editorScene.modulators": [],
-    };
   }
 
   onClick() {

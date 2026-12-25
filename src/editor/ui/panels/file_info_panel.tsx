@@ -42,11 +42,7 @@ class FileInfoPanel extends KTUComponent {
     );
   }
 
-  /**
-   * After an undo or redo. Rendering again would take the focus away from who is typing.
-   * Not bound to "editorScene.width": that would run the editor's own listener for it before the
-   * lists of a new file are shown, while those of the old one still look for their layers.
-   */
+  /** After an undo or redo. Rendering again would take the focus away from who is typing. */
   showFields = () => {
     const scene: SceneState = DataStore.getInstance().getStore("editorScene");
     for (const field of FIELDS) {

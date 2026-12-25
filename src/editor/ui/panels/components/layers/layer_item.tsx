@@ -2,7 +2,6 @@ import jsx from "texsaur";
 import {
   CATEGORIZED_SHADERS,
   DisplayLayerState,
-  KTUComponent,
   LayerState,
 } from "fra.ktu.red-component";
 import { DataStore } from "fra.ktu.red-component";
@@ -25,9 +24,10 @@ import { LAYER_SETTINGS } from "../../../../settings/isetting";
 import { AddShaderButtonComponent } from "../shaders/add_shader_button";
 import { ShaderItemComponent } from "../shaders/shader_item";
 import { GenericInputComponent } from "../generic_input";
+import { ThingItem } from "../thing_item";
 import { keyboardShortcuts } from "../../../../../ktu/helpers/keyboard_shortcuts";
 
-class LayerItem extends KTUComponent {
+class LayerItem extends ThingItem {
   constructor(props: { binding?: string }) {
     super(props);
   }

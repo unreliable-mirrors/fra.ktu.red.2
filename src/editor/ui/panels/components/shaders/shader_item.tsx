@@ -1,9 +1,5 @@
 import jsx from "texsaur";
-import {
-  KTUComponent,
-  LayerState,
-  ShaderLayerState,
-} from "fra.ktu.red-component";
+import { LayerState, ShaderLayerState } from "fra.ktu.red-component";
 import { DataStore } from "fra.ktu.red-component";
 import {
   IconClose,
@@ -19,12 +15,13 @@ import { SHADER_SETTINGS } from "../../../../settings/isetting";
 import { RemoveShaderCommand } from "../../../../commands/shaders/remove_shader_command";
 import { DuplicateShaderCommand } from "../../../../commands/shaders/duplicate_shader_command";
 import { GenericInputComponent } from "../generic_input";
+import { ThingItem } from "../thing_item";
 import { MoveShaderUpCommand } from "../../../../commands/shaders/move_shader_up_command";
 import { MoveShaderDownCommand } from "../../../../commands/shaders/move_shader_down_command";
 import { keyboardShortcuts } from "../../../../../ktu/helpers/keyboard_shortcuts";
 import { ActivateThingCommand } from "../../../../commands/activate_thing_command";
 
-class ShaderItem extends KTUComponent {
+class ShaderItem extends ThingItem {
   owner: string;
   parentLayerId?: number;
   constructor(props: {

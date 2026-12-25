@@ -1,5 +1,5 @@
 import jsx from "texsaur";
-import { DataStore, KTUComponent } from "fra.ktu.red-component";
+import { DataStore } from "fra.ktu.red-component";
 import {
   IconClose,
   IconDuplicate,
@@ -13,12 +13,13 @@ import { ModulatorState } from "fra.ktu.red-component";
 import { LineChart } from "chartist";
 import { IModulator } from "fra.ktu.red-component/dist/modulators/imodulator";
 import { GenericInputComponent } from "../generic_input";
+import { ThingItem } from "../thing_item";
 import { RemoveModulatorCommand } from "../../../../commands/modulators/remove_modulator_command";
 import { keyboardShortcuts } from "../../../../../ktu/helpers/keyboard_shortcuts";
 import { ActivateThingCommand } from "../../../../commands/activate_thing_command";
 import { ToggleModulatorCommand } from "../../../../commands/modulators/toggle_modulator_command";
 
-class ModulatorItem extends KTUComponent {
+class ModulatorItem extends ThingItem {
   valueRenderer?: Element;
   chart?: LineChart;
 
@@ -26,14 +27,16 @@ class ModulatorItem extends KTUComponent {
     super(props);
   }
 
-  setupHook() {
+  /** A new modulator is in the scene before it runs. The panel is drawn again when it does. */
+  runningModulator(): IModulator | undefined {
     const state: ModulatorState = this.bindingData[this.bindingKeys[0]];
+    const modulators: IModulator[] | undefined =
+      DataStore.getInstance().getStore("instances.editorScene.modulators");
+    return modulators?.find((modulator) => modulator.id === state.id);
+  }
 
-    const modulator = (
-      DataStore.getInstance().getStore(
-        "instances.editorScene.modulators",
-      ) as IModulator[]
-    ).find((modulator) => modulator.id === state.id)!;
+  setupHook() {
+    const modulator = this.runningModulator();
 
     if (modulator) {
       modulator.hook = () => {
@@ -59,11 +62,7 @@ class ModulatorItem extends KTUComponent {
     this.setupHook();
 
     const state: ModulatorState = this.bindingData[this.bindingKeys[0]];
-    const modulator = (
-      DataStore.getInstance().getStore(
-        "instances.editorScene.modulators",
-      ) as IModulator[]
-    ).find((modulator) => modulator.id === state.id);
+    const modulator = this.runningModulator();
     let value = 0;
     if (modulator) {
       value = modulator?.value ?? 0;
@@ -134,16 +133,12 @@ class ModulatorItem extends KTUComponent {
 
   afterRender() {
     const state: ModulatorState = this.bindingData[this.bindingKeys[0]];
-    const modulator = (
-      DataStore.getInstance().getStore(
-        "instances.editorScene.modulators",
-      ) as IModulator[]
-    ).find((modulator) => modulator.id === state.id)!;
+    const modulator = this.runningModulator();
     const active =
       state.id === DataStore.getInstance().getStore("activeThingId")
         ? "active"
         : "";
-    if (active === "active") {
+    if (active === "active" && modulator) {
       this.chart = new LineChart(
         `#chart_${state.id}`,
         {
