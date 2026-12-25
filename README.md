@@ -15,11 +15,18 @@ Needs [Bun](https://bun.sh).
 ```sh
 bun install
 bun run dev        # http://localhost:1420
+bun run test       # the commands, undo and redo; a few seconds
 bun run build      # types and the site, into dist/
 bun run preview    # the built site
 ```
 
-Every push to `master` is built and published at fra.ktu.red.
+Every push to `master` is tested, built and published at fra.ktu.red.
+
+### Tests
+
+`tests/commands/` does, undoes and redoes every command in `src/editor/commands/`. A new command needs a
+case in `cases.ts`, or the tests fail. Known bugs are marked as expected to fail: when one is fixed, its
+test says so, and the mark comes off.
 
 ### Changing the library
 

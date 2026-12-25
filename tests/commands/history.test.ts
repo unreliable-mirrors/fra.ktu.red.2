@@ -1,0 +1,240 @@
+import { resetScene, savedScene, scene, snapshot, store } from "./scene";
+import { exporting } from "./cases";
+import { beforeEach, describe, expect, test } from "bun:test";
+import {
+  canRedo,
+  canUndo,
+  clearCommands,
+  clearRedo,
+  executeCommand,
+  redoCommand,
+  undoCommand,
+} from "../../src/ktu/helpers/commands_manager";
+import type { ICommand } from "../../src/editor/commands/icommand";
+import { ActivateThingCommand } from "../../src/editor/commands/activate_thing_command";
+import { SetLayerFieldCommand } from "../../src/editor/commands/layers/set_layer_field_command";
+import { ToggleLayerCommand } from "../../src/editor/commands/layers/toggle_layer_command";
+import { SetModulatorFieldCommand } from "../../src/editor/commands/modulators/set_modulator_field_command";
+import { ResizeCanvasCommand } from "../../src/editor/commands/resize_canvas_command";
+import { AddShaderCommand } from "../../src/editor/commands/shaders/add_shader_command";
+import { SetShaderFieldCommand } from "../../src/editor/commands/shaders/set_shader_field_command";
+
+beforeEach(resetScene);
+
+const done = () => (store.getStore("commandsQueue") as ICommand[]).slice();
+const undone = () => (store.getStore("redoQueue") as ICommand[]).slice();
+const autosaved = () =>
+  JSON.parse(window.localStorage.getItem("autosavedState")!).data;
+
+const SCENE_SHADERS = "editorScene.shaders";
+const LAYER_SHADERS = "editorScene.layers.!2.shaders";
+
+describe("changes of one field become one entry", () => {
+  const setters: Record<string, (value: number) => ICommand> = {
+    SetLayerFieldCommand: (value) => new SetLayerFieldCommand(2, "panX", value),
+    SetModulatorFieldCommand: (value) =>
+      new SetModulatorFieldCommand(31, "hz", value),
+    SetShaderFieldCommand: (value) =>
+      new SetShaderFieldCommand(21, "pixelSize", value, LAYER_SHADERS),
+  };
+
+  for (const [name, set] of Object.entries(setters)) {
+    test(`${name}: undo gives the first value, redo the last`, () => {
+      const before = snapshot();
+      executeCommand(set(0.1));
+      executeCommand(set(0.2));
+      executeCommand(set(0.3));
+      const after = snapshot();
+      expect(done()).toHaveLength(1);
+      undoCommand();
+      expect(snapshot()).toEqual(before);
+      redoCommand();
+      expect(snapshot()).toEqual(after);
+      undoCommand();
+      expect(snapshot()).toEqual(before);
+    });
+  }
+
+  test("back at the first value, the entry goes away", () => {
+    const before = snapshot();
+    executeCommand(new ToggleLayerCommand(1));
+    executeCommand(new SetLayerFieldCommand(2, "panX", 0.1));
+    executeCommand(new SetLayerFieldCommand(2, "panX", 0.5));
+    expect(done()).toHaveLength(1);
+    undoCommand();
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("not of another field, thing or owner, nor with something in between", () => {
+    // The same id in two places, as in a duplicated layer.
+    scene().shaders[0].id = 21;
+    const before = snapshot();
+    const commands = [
+      new SetLayerFieldCommand(2, "panX", 0.1),
+      new SetLayerFieldCommand(2, "panY", 0.1),
+      new SetLayerFieldCommand(3, "panY", 0.1),
+      new SetShaderFieldCommand(21, "pixelSize", 0.1, LAYER_SHADERS),
+      new SetShaderFieldCommand(21, "pixelSize", 0.1, SCENE_SHADERS),
+      new ToggleLayerCommand(1),
+      new SetShaderFieldCommand(21, "pixelSize", 0.2, SCENE_SHADERS),
+    ];
+    commands.forEach(executeCommand);
+    expect(done()).toEqual(commands);
+    commands.forEach(() => undoCommand());
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("a change after an undo joins the entry before it", () => {
+    const before = snapshot();
+    executeCommand(new SetLayerFieldCommand(2, "panX", 0.1));
+    executeCommand(new SetLayerFieldCommand(2, "panY", 0.1));
+    undoCommand();
+    executeCommand(new SetLayerFieldCommand(2, "panX", 0.3));
+    expect(done()).toHaveLength(1);
+    undoCommand();
+    expect(snapshot()).toEqual(before);
+  });
+
+  // A new mask has no baseLayerId yet. The second choice takes the first for the original
+  // value, sees "back at the original" and drops the entry: neither can be undone.
+  test.failing("also of a field that didn't exist, as the layer of a mask", () => {
+    executeCommand(new AddShaderCommand("mask_to"));
+    const { id } = scene().shaders[3];
+    const before = snapshot();
+    executeCommand(
+      new SetShaderFieldCommand(id, "baseLayerId", 1, SCENE_SHADERS),
+    );
+    executeCommand(
+      new SetShaderFieldCommand(id, "baseLayerId", 3, SCENE_SHADERS),
+    );
+    expect(done()).toHaveLength(2); // the added shader, and the choice
+    undoCommand();
+    expect(snapshot()).toEqual(before);
+  });
+});
+
+describe("going through the history", () => {
+  /** Does five edits; states[n] is the scene after n of them. */
+  const fiveEdits = () => {
+    const commands = [
+      new ToggleLayerCommand(1),
+      new SetLayerFieldCommand(2, "panX", 0.1),
+      new ResizeCanvasCommand(800, 600),
+      new AddShaderCommand("blur", 2),
+      new SetModulatorFieldCommand(31, "hz", 4),
+    ];
+    const states = [snapshot()];
+    for (const command of commands) {
+      executeCommand(command);
+      states.push(snapshot());
+    }
+    return { commands, states };
+  };
+
+  test("step by step, all the way back and forth", () => {
+    const { states } = fiveEdits();
+    for (let n = 4; n >= 0; n--) {
+      undoCommand();
+      expect(snapshot()).toEqual(states[n]);
+    }
+    expect(canUndo()).toBe(false);
+    for (let n = 1; n <= 5; n++) {
+      redoCommand();
+      expect(snapshot()).toEqual(states[n]);
+    }
+    expect(canRedo()).toBe(false);
+  });
+
+  test("undo up to a chosen entry undoes that one too", () => {
+    const { commands, states } = fiveEdits();
+    undoCommand(commands[2]);
+    expect(snapshot()).toEqual(states[2]);
+    expect(done()).toEqual(commands.slice(0, 2));
+    expect(undone()).toEqual(commands.slice(2).reverse());
+  });
+
+  test("redo up to a chosen entry redoes that one too", () => {
+    const { commands, states } = fiveEdits();
+    undoCommand(commands[0]);
+    expect(snapshot()).toEqual(states[0]);
+    redoCommand(commands[3]);
+    expect(snapshot()).toEqual(states[4]);
+    expect(done()).toEqual(commands.slice(0, 4));
+    expect(undone()).toEqual([commands[4]]);
+  });
+
+  test("with nothing to undo or redo, nothing happens", () => {
+    const before = snapshot();
+    undoCommand();
+    redoCommand();
+    expect(snapshot()).toEqual(before);
+    expect(canUndo()).toBe(false);
+    expect(canRedo()).toBe(false);
+  });
+
+  test("a new edit clears redo", () => {
+    const { commands } = fiveEdits();
+    undoCommand(commands[3]);
+    expect(canRedo()).toBe(true);
+    executeCommand(new ToggleLayerCommand(3));
+    expect(canRedo()).toBe(false);
+    const after = snapshot();
+    redoCommand();
+    expect(snapshot()).toEqual(after);
+  });
+
+  test("selecting something else keeps redo", () => {
+    const { commands } = fiveEdits();
+    undoCommand(commands[3]);
+    executeCommand(new ActivateThingCommand(3));
+    expect(undone()).toHaveLength(2);
+  });
+
+  test("clearing empties both sides", () => {
+    const { commands } = fiveEdits();
+    undoCommand(commands[3]);
+    clearCommands();
+    clearRedo();
+    expect(canUndo()).toBe(false);
+    expect(canRedo()).toBe(false);
+  });
+
+  // An export counts as an edit: undo then does nothing, and what could be redone is lost.
+  for (const [name, make] of Object.entries(exporting)) {
+    test.failing(`${name} leaves the history alone`, () => {
+      const { commands } = fiveEdits();
+      undoCommand(commands[3]);
+      executeCommand(make());
+      expect(done()).toEqual(commands.slice(0, 3));
+      expect(undone()).toHaveLength(2);
+    });
+  }
+});
+
+describe("autosave", () => {
+  test("every edit saves the scene", () => {
+    executeCommand(new SetLayerFieldCommand(2, "panX", 0.1));
+    expect(autosaved()).toEqual(savedScene());
+    executeCommand(new SetLayerFieldCommand(2, "panX", 0.2));
+    expect(autosaved()).toEqual(savedScene());
+  });
+
+  // After closing the tab, what was undone is back.
+  test.failing("undo saves the scene", () => {
+    executeCommand(new SetLayerFieldCommand(2, "panX", 0.1));
+    undoCommand();
+    expect(autosaved()).toEqual(savedScene());
+  });
+
+  // After closing the tab, what was redone is gone.
+  test.failing("redo saves the scene", () => {
+    executeCommand(new SetLayerFieldCommand(2, "panX", 0.1));
+    undoCommand();
+    window.localStorage.setItem(
+      "autosavedState",
+      JSON.stringify({ data: savedScene() }),
+    );
+    redoCommand();
+    expect(autosaved()).toEqual(savedScene());
+  });
+});

@@ -1,0 +1,349 @@
+import { resetScene, savedScene, scene, snapshot, store } from "./scene";
+import { exporting, notUndoable, undoable } from "./cases";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import {
+  AVAILABLE_LAYERS,
+  AVAILABLE_MODULATORS,
+  AVAILABLE_SHADERS,
+  type SceneState,
+} from "fra.ktu.red-component";
+import {
+  canRedo,
+  canUndo,
+  executeCommand,
+  redoCommand,
+  undoCommand,
+} from "../../src/ktu/helpers/commands_manager";
+import {
+  exportFrame,
+  exportSequence,
+} from "../../src/editor/helpers/export_manager";
+import type { ICommand } from "../../src/editor/commands/icommand";
+import { ActivateThingCommand } from "../../src/editor/commands/activate_thing_command";
+import { AddLayerCommand } from "../../src/editor/commands/layers/add_layer_command";
+import { DuplicateLayerCommand } from "../../src/editor/commands/layers/duplicate_layer_command";
+import { MoveLayerDownCommand } from "../../src/editor/commands/layers/move_layer_down_command";
+import { MoveLayerUpCommand } from "../../src/editor/commands/layers/move_layer_up_command";
+import { SetLayerFieldCommand } from "../../src/editor/commands/layers/set_layer_field_command";
+import { LoadFileCommand } from "../../src/editor/commands/load_file_command";
+import { AddModulatorCommand } from "../../src/editor/commands/modulators/add_modulator_command";
+import { AssignSignalCommand } from "../../src/editor/commands/modulators/assign_signal_command";
+import { DuplicateModulatorCommand } from "../../src/editor/commands/modulators/duplicate_modulator_command";
+import { RemoveModulatorCommand } from "../../src/editor/commands/modulators/remove_modulator_command";
+import { NewStateCommand } from "../../src/editor/commands/new_state_command";
+import { SaveStateCommand } from "../../src/editor/commands/save_state_command";
+import { AddShaderCommand } from "../../src/editor/commands/shaders/add_shader_command";
+import { DuplicateShaderCommand } from "../../src/editor/commands/shaders/duplicate_shader_command";
+import { MoveShaderDownCommand } from "../../src/editor/commands/shaders/move_shader_down_command";
+import { MoveShaderUpCommand } from "../../src/editor/commands/shaders/move_shader_up_command";
+import { SetShaderFieldCommand } from "../../src/editor/commands/shaders/set_shader_field_command";
+
+beforeEach(resetScene);
+
+describe("every command has a test", () => {
+  const folder = join(import.meta.dir, "../../src/editor/commands");
+  const files = [...new Bun.Glob("**/*.{ts,tsx}").scanSync(folder)]
+    .filter((file) => file !== "icommand.ts")
+    .sort();
+  const found: string[] = [];
+
+  for (const file of files) {
+    test(file.replaceAll("\\", "/"), async () => {
+      const commands = Object.values(await import(join(folder, file))).filter(
+        (value): value is new (...args: never[]) => ICommand =>
+          typeof value === "function" && "execute" in (value.prototype ?? {}),
+      );
+      expect(commands).not.toBeEmpty();
+
+      for (const command of commands) {
+        found.push(command.name);
+        const made = [
+          ...(undoable[command.name] ?? []).map((c) => {
+            resetScene();
+            c.arrange?.();
+            return c.command();
+          }),
+          ...[notUndoable[command.name]?.(), exporting[command.name]?.()],
+        ].filter((c) => c !== undefined);
+
+        // Nothing made: the command is missing in cases.ts.
+        expect(made, `cases for ${command.name}`).not.toBeEmpty();
+        for (const instance of made) {
+          expect(instance).toBeInstanceOf(command);
+          expect(instance.undoable !== false, "undoable").toBe(
+            !(command.name in notUndoable),
+          );
+        }
+      }
+    });
+  }
+
+  test("and no test is left of a command that is gone", () => {
+    expect(found.sort()).toEqual(
+      Object.keys({ ...undoable, ...notUndoable, ...exporting }).sort(),
+    );
+  });
+});
+
+describe("undo and redo", () => {
+  for (const [command, cases] of Object.entries(undoable)) {
+    for (const c of cases) {
+      const undoTest = c.undoFails ? test.failing : test;
+      const redoTest = c.redoFails ? test.failing : test;
+
+      undoTest(`undo ${command}: ${c.name}`, () => {
+        c.arrange?.();
+        const before = snapshot();
+        executeCommand(c.command());
+        undoCommand();
+        expect(snapshot()).toEqual(before);
+        redoCommand();
+        undoCommand();
+        expect(snapshot()).toEqual(before);
+      });
+
+      redoTest(`redo ${command}: ${c.name}`, () => {
+        c.arrange?.();
+        const before = snapshot();
+        executeCommand(c.command());
+        const after = snapshot();
+        expect(after).not.toEqual(before);
+        undoCommand();
+        redoCommand();
+        expect(snapshot()).toEqual(after);
+      });
+    }
+  }
+
+  // Undo leaves the number used, so the next layer is called background_22.
+  test.failing("undo Add* gives back the number used in the name", () => {
+    const before = savedScene();
+    executeCommand(new AddLayerCommand("background"));
+    undoCommand();
+    expect(savedScene()).toEqual(before);
+  });
+
+  // Nothing ever takes a file out of the scene: it stays in every saved .red file.
+  test.failing("undo LoadFileCommand takes the file out of the scene", () => {
+    const before = savedScene();
+    executeCommand(
+      new LoadFileCommand("editorScene", 2, "data:image/png;base64,AAAA"),
+    );
+    undoCommand();
+    expect(savedScene()).toEqual(before);
+  });
+});
+
+describe("what the commands do", () => {
+  test("every layer, shader and modulator of the library can be added", () => {
+    for (const type of AVAILABLE_LAYERS) {
+      executeCommand(new AddLayerCommand(type));
+      expect(scene().layers.at(-1)!.type).toBe(type);
+    }
+    for (const type of AVAILABLE_SHADERS) {
+      executeCommand(new AddShaderCommand(type));
+      expect(scene().shaders.at(-1)!.type).toBe(type);
+    }
+    for (const type of AVAILABLE_MODULATORS) {
+      executeCommand(new AddModulatorCommand(type));
+      expect(scene().modulators.at(-1)!.type).toBe(type);
+    }
+  });
+
+  test("moving a layer past either end changes nothing, nor does its undo", () => {
+    const before = snapshot();
+    for (const command of [
+      new MoveLayerDownCommand(1),
+      new MoveLayerUpCommand(3),
+    ]) {
+      executeCommand(command);
+      expect(snapshot()).toEqual(before);
+      undoCommand();
+      expect(snapshot()).toEqual(before);
+    }
+  });
+
+  // The buttons are guarded, so this doesn't happen by clicking.
+  test.failing("moving the last shader up changes nothing", () => {
+    const before = snapshot();
+    executeCommand(new MoveShaderUpCommand(13));
+    expect(snapshot()).toEqual(before); // an empty place appears in the list
+  });
+
+  // The buttons are guarded here too.
+  test.failing("undoing a move down of the first shader changes nothing", () => {
+    const before = snapshot();
+    executeCommand(new MoveShaderDownCommand(11));
+    undoCommand();
+    expect(snapshot()).toEqual(before); // it moves up
+  });
+
+  test("ActivateThingCommand selects, and stays out of the history", () => {
+    executeCommand(new ActivateThingCommand(3));
+    expect(store.getStore("activeThingId")).toBe(3);
+    expect(canUndo()).toBe(false);
+  });
+
+  test("NewStateCommand starts afresh and empties the history", () => {
+    executeCommand(new SetLayerFieldCommand(2, "panX", 0.1));
+    executeCommand(new SetLayerFieldCommand(2, "panY", 0.1));
+    undoCommand();
+    executeCommand(new NewStateCommand());
+    expect(scene().layers.map((layer) => layer.type)).toEqual(["background"]);
+    expect(scene().shaders).toEqual([]);
+    expect(store.getStore("activeThingId")).toBeNull();
+    expect(canUndo()).toBe(false);
+    expect(canRedo()).toBe(false);
+  });
+
+  test("NewStateCommand opens the scene that it is given", () => {
+    const opened: SceneState = { ...savedScene(), name: "opened" };
+    executeCommand(new NewStateCommand(opened));
+    expect(scene()).toBe(opened);
+  });
+
+  test("SaveStateCommand downloads the scene, and leaves scene and history alone", () => {
+    const links: HTMLAnchorElement[] = [];
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      links.push(this);
+    };
+    const before = savedScene();
+    try {
+      executeCommand(new SaveStateCommand());
+    } finally {
+      HTMLAnchorElement.prototype.click = click;
+    }
+    expect(links.map((link) => link.download)).toEqual(["test.red"]);
+    const content = links[0].getAttribute("href")!;
+    expect(
+      JSON.parse(decodeURIComponent(content.slice(content.indexOf(",") + 1))),
+    ).toEqual(before);
+    expect(savedScene()).toEqual(before);
+    expect(canUndo()).toBe(false);
+  });
+
+  test("the export commands export, and leave the scene alone", () => {
+    // Both are mocks, see setup.ts.
+    const before = savedScene();
+    for (const make of Object.values(exporting)) {
+      executeCommand(make());
+    }
+    expect(exportFrame).toHaveBeenCalledWith("editorScene");
+    expect(exportSequence).toHaveBeenCalledWith("editorScene", "zip");
+    expect(savedScene()).toEqual(before);
+  });
+});
+
+// #21: the copy is shallow, so what is nested belongs to both.
+describe("a copy is independent of its original", () => {
+  test("own fields", () => {
+    executeCommand(new DuplicateLayerCommand(2));
+    const [, original, copy] = scene().layers;
+    executeCommand(new SetLayerFieldCommand(copy.id, "panX", 0.1));
+    expect((original as any).panX).toBe(0.5);
+  });
+
+  test.failing("DuplicateLayerCommand: a field of a shader (#21)", () => {
+    executeCommand(new DuplicateLayerCommand(2));
+    const [, original, copy] = scene().layers;
+    executeCommand(
+      new SetShaderFieldCommand(
+        21,
+        "pixelSize",
+        99,
+        `editorScene.layers.!${copy.id}.shaders`,
+      ),
+    );
+    expect((original.shaders[0] as any).pixelSize).toBe(10);
+  });
+
+  test.failing("DuplicateLayerCommand: an added shader (#21)", () => {
+    executeCommand(new DuplicateLayerCommand(2));
+    const [, original, copy] = scene().layers;
+    executeCommand(new AddShaderCommand("blur", copy.id));
+    expect(original.shaders).toHaveLength(3);
+  });
+
+  test.failing("DuplicateLayerCommand: an assigned signal (#21)", () => {
+    executeCommand(new DuplicateLayerCommand(2));
+    const [, original, copy] = scene().layers;
+    executeCommand(
+      new AssignSignalCommand(
+        copy.id,
+        "panX",
+        "signal.a",
+        "editorScene.layers",
+      ),
+    );
+    expect(original.signaledFields).toEqual({});
+  });
+
+  test.failing("DuplicateShaderCommand: an assigned signal", () => {
+    executeCommand(new DuplicateShaderCommand(11));
+    executeCommand(
+      new AssignSignalCommand(
+        scene().shaders.at(-1)!.id,
+        "pixelSize",
+        "signal.a",
+        "editorScene.shaders",
+      ),
+    );
+    expect(scene().shaders[0].signaledFields).toEqual({});
+  });
+
+  test.failing("DuplicateModulatorCommand: an assigned signal", () => {
+    executeCommand(new DuplicateModulatorCommand(31));
+    executeCommand(
+      new AssignSignalCommand(
+        scene().modulators[1].id,
+        "hz",
+        "signal.a",
+        "editorScene.modulators",
+      ),
+    );
+    expect(scene().modulators[0].signaledFields).toEqual({});
+  });
+});
+
+// Redo gives the copy a new random id, and what was done to the copy looks for the old one.
+describe("redoing what was done to a copy", () => {
+  test.failing("a changed field of a duplicated layer comes back", () => {
+    executeCommand(new DuplicateLayerCommand(2));
+    executeCommand(
+      new SetLayerFieldCommand(scene().layers[2].id, "panX", 0.1),
+    );
+    undoCommand();
+    undoCommand();
+    redoCommand();
+    redoCommand();
+    expect((scene().layers[2] as any).panX).toBe(0.1); // stays 0.5
+  });
+
+  test.failing("removing a duplicated modulator removes that one", () => {
+    executeCommand(new DuplicateModulatorCommand(31));
+    executeCommand(new RemoveModulatorCommand(scene().modulators[1]));
+    undoCommand();
+    undoCommand();
+    redoCommand();
+    redoCommand();
+    // Modulator 33, the last one, is removed instead.
+    expect(scene().modulators.map((m) => m.id)).toEqual([31, 32, 33]);
+  });
+
+  test.failing("moving a duplicated shader keeps the list whole", () => {
+    executeCommand(new DuplicateShaderCommand(11));
+    const copy = scene().shaders[3].id;
+    executeCommand(new MoveShaderDownCommand(copy));
+    executeCommand(new MoveShaderUpCommand(copy));
+    undoCommand();
+    undoCommand();
+    undoCommand();
+    redoCommand();
+    redoCommand();
+    redoCommand();
+    // The first shader is lost, with an empty place left behind.
+    expect(scene().shaders.slice(0, 3).map((s) => s?.id)).toEqual([11, 12, 13]);
+  });
+});
