@@ -1,5 +1,7 @@
 import { resetScene, store } from "./scene";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { AddLayerCommand } from "../../src/editor/commands/layers/add_layer_command";
+import { SetLayerFieldCommand } from "../../src/editor/commands/layers/set_layer_field_command";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { EventDispatcher } from "fra.ktu.red-component";
 import { executeCommand } from "../../src/ktu/helpers/commands_manager";
 import { ActivateThingCommand } from "../../src/editor/commands/activate_thing_command";
@@ -44,4 +46,56 @@ describe("a new scene while the panels show the old one", () => {
       expect(EventDispatcher.getInstance().listenerKeys().filter((key) => key.includes(".!"))).toHaveLength(2);
     });
   }
+});
+
+describe("the menu of cameras (#27)", () => {
+  type Device = Pick<MediaDeviceInfo, "kind" | "deviceId" | "label">;
+  let devices: Device[] = [];
+  const mediaDevices = Object.assign(new EventTarget(), { enumerateDevices: async () => devices });
+  const camera = (deviceId: string, label = ""): Device => ({ kind: "videoinput", deviceId, label });
+  let ui: Element;
+
+  beforeAll(() => {
+    Object.defineProperty(navigator, "mediaDevices", { value: mediaDevices, configurable: true });
+  });
+  afterAll(() => {
+    delete (navigator as any).mediaDevices;
+  });
+  beforeEach(() => {
+    resetScene();
+    ui = EditorUIComponent({});
+    document.body.appendChild(ui);
+    executeCommand(new AddLayerCommand("camera"));
+  });
+  afterEach(() => ui.remove());
+
+  const connect = async (...connected: Device[]) => {
+    devices = [{ kind: "audioinput", deviceId: "m", label: "Microphone" }, ...connected];
+    mediaDevices.dispatchEvent(new Event("devicechange"));
+    await Bun.sleep(1);
+  };
+  const choose = (id: string) => executeCommand(new SetLayerFieldCommand(store.getStore("activeThingId"), "cameraId", id));
+  /** Which one is chosen is for the browser tests: happy-dom selects another while options are added. */
+  const menu = () => [...ui.querySelectorAll("camera-select option")].map((option) => option.textContent);
+
+  test("names them, by number while the browser hides the names", async () => {
+    await connect(camera("a"), camera("b"));
+    expect(menu()).toEqual(["Default camera", "Camera 1", "Camera 2"]);
+    await connect(camera("a", "Front"), camera("b", "Back"));
+    expect(menu()).toEqual(["Default camera", "Front", "Back"]);
+  });
+
+  test("keeps one that is not connected, until it is", async () => {
+    await connect(camera("a", "Front"));
+    choose("b");
+    expect(menu()).toEqual(["Default camera", "Front", "Unknown camera (not connected)"]);
+    await connect(camera("a", "Front"), camera("b", "Back"));
+    expect(menu()).toEqual(["Default camera", "Front", "Back"]);
+  });
+
+  test("doesn't say that one is missing while the browser hides them", async () => {
+    await connect(camera(""));
+    choose("b");
+    expect(menu()).toEqual(["Default camera", "Chosen camera"]);
+  });
 });

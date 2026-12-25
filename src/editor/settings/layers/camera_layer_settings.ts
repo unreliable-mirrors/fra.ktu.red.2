@@ -4,6 +4,14 @@ import { ISetting } from "../isetting";
 
 export const CAMERA_LAYER_SETTINGS: ISetting[] = [
   {
+    field: "cameraId",
+    type: "camera",
+    onchange: (id: number, value: string | number | boolean) => {
+      executeCommand(new SetLayerFieldCommand(id, "cameraId", value));
+    },
+    signalizable: false,
+  },
+  {
     field: "panX",
     type: "float10",
     onchange: (id: number, value: string | number | boolean) => {

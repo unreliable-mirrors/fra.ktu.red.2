@@ -4,6 +4,7 @@ import { KTUComponent, LayerState } from "fra.ktu.red-component";
 import { BindModulatorButtonComponent } from "./modulators/bind_modulator_button";
 import { SignalHintComponent } from "./modulators/signal_hint";
 import { LayerHintComponent } from "./layers/layer_hint";
+import { CameraSelectComponent } from "./layers/camera_select";
 import { BindLayerButtonComponent } from "./layers/bind_layer_button";
 
 class GenericInput extends KTUComponent {
@@ -234,6 +235,14 @@ class GenericInput extends KTUComponent {
               </button>
             ))}
           </span>
+        );
+      case "camera":
+        return (
+          <CameraSelectComponent
+            layerKey={this.bindingKeys[0]}
+            setting={this.setting}
+            owner={this.owner}
+          />
         );
       case "signal-only":
         return (

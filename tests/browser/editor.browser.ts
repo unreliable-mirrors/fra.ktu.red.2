@@ -529,6 +529,136 @@ describe("the emulator of a signal (#61)", () => {
   });
 });
 
+/** A scene with a camera, as in a file. */
+function withCamera(settings: object): Scene {
+  const scene = parse("picture");
+  const camera = { ...scene.layers[1], id: 5, type: "camera", name: "camera_1", fillCanvas: true, ...settings };
+  for (const field of ["imageHash", "timeFrom", "timeLength", "speed"]) delete camera[field];
+  return { ...scene, layers: [scene.layers[0], camera], assets: {} };
+}
+
+/** Notes the name of each camera that the page gets, and stops at the end of its use. */
+async function noteCameras(editor: Editor) {
+  await editor.page.evaluate(() => {
+    const devices = navigator.mediaDevices;
+    const original = devices.getUserMedia;
+    const tracks: MediaStreamTrack[] = ((window as any).cameraTracks = []);
+    devices.getUserMedia = async function (constraints) {
+      const stream = await original.call(this, constraints);
+      tracks.push(...stream.getVideoTracks());
+      return stream;
+    };
+  });
+}
+
+/** Waits until the page uses this camera and no other. */
+const cameraRuns = (editor: Editor, label: string) =>
+  editor.page.waitForFunction(
+    (label) => {
+      const live = (window as any).cameraTracks.filter((track: MediaStreamTrack) => track.readyState === "live");
+      return live.length === 1 && live[0].label === label;
+    },
+    {},
+    label,
+  );
+
+const cameraMenu = (editor: Editor) =>
+  editor.page.$eval("camera-select select", (menu) => {
+    const { options, selectedOptions } = menu as HTMLSelectElement;
+    return { chosen: selectedOptions[0]!.textContent, options: [...options].map((option) => option.textContent) };
+  });
+
+const openCamera = async (editor: Editor, settings: object) => {
+  await editor.openFile(JSON.stringify(withCamera(settings)));
+  await editor.page.click("layer-item .title");
+  await editor.page.waitForSelector("camera-select select");
+};
+
+describe("the camera of a layer (#27)", () => {
+  const ADD_CAMERA = "add-layer-button:nth-of-type(3) button";
+  const FAKE = ["fake_device_0", "fake_device_1"] as const;
+
+  inEditor("choosing one, undo, redo and restoring the session", async (editor) => {
+    await editor.allowCamera();
+    await noteCameras(editor);
+    await editor.page.click(ADD_CAMERA);
+    await cameraRuns(editor, FAKE[0]);
+    await editor.choose("layers-panel", "cameraId", FAKE[1]);
+    await cameraRuns(editor, FAKE[1]);
+    expect(await cameraMenu(editor)).toEqual({ chosen: FAKE[1], options: ["Default camera", ...FAKE] });
+    expect(await editor.history()).toEqual(["SetLayerField", "AddLayer"]);
+    const { scene } = await editor.save();
+    expect((await editor.preview()).colours()).toBeGreaterThan(1);
+
+    await editor.click("Undo");
+    await cameraRuns(editor, FAKE[0]);
+    expect((await cameraMenu(editor)).chosen).not.toBe(FAKE[1]);
+    await editor.click("Redo");
+    await cameraRuns(editor, FAKE[1]);
+    expect((await cameraMenu(editor)).chosen).toBe(FAKE[1]);
+
+    await editor.load();
+    await noteCameras(editor);
+    await editor.click("Restore Session");
+    await cameraRuns(editor, FAKE[1]);
+    expect((await editor.save()).scene).toEqual(scene);
+    await editor.page.click("layer-item .title");
+    await editor.page.waitForFunction(() => document.querySelectorAll("camera-select option").length === 3);
+    expect((await cameraMenu(editor)).chosen).toBe(FAKE[1]);
+  });
+
+  inEditor("without access there is only the default, and the names come with access", async (editor) => {
+    await editor.page.click(ADD_CAMERA);
+    // The library asks, and reports the refusal.
+    while (editor.errors.length === 0) await editor.frames();
+    expect(editor.errors.splice(0)).toEqual([expect.stringContaining("[CameraLayer] Failed to initialize camera NotAllowedError")]);
+    expect(await cameraMenu(editor)).toEqual({ chosen: "Default camera", options: ["Default camera"] });
+    await editor.allowCamera();
+    await editor.page.waitForFunction(() => document.querySelectorAll("camera-select option").length === 3);
+    expect((await cameraMenu(editor)).options).toEqual(["Default camera", ...FAKE]);
+  });
+
+  inEditor("a browser without cameras: only the default, and a file keeps its camera", async (editor) => {
+    await editor.page.evaluateOnNewDocument(() => {
+      Object.defineProperty(Navigator.prototype, "mediaDevices", { value: undefined });
+    });
+    await editor.load();
+    await editor.page.click(ADD_CAMERA);
+    expect(await cameraMenu(editor)).toEqual({ chosen: "Default camera", options: ["Default camera"] });
+    await editor.newFile();
+    await openCamera(editor, { cameraId: "elsewhere" });
+    await editor.page.waitForFunction(() => document.querySelector("camera-select")!.textContent!.includes("not connected"));
+    const missing = "Unknown camera (not connected)";
+    expect(await cameraMenu(editor)).toEqual({ chosen: missing, options: ["Default camera", missing] });
+    expect((await editor.save()).scene).toEqual(withCamera({ cameraId: "elsewhere" }));
+  });
+
+  for (const [file, settings] of Object.entries({ "without the field": {}, "with an unknown camera": { cameraId: "elsewhere" } })) {
+    inEditor(`a file ${file} shows the first camera`, async (editor) => {
+      await editor.allowCamera();
+      await noteCameras(editor);
+      await openCamera(editor, settings);
+      await cameraRuns(editor, FAKE[0]);
+      await editor.page.waitForFunction(() => document.querySelectorAll("camera-select option").length >= 3);
+    });
+  }
+
+  // The library writes the id of the camera that it falls back to into the scene.
+  const saved = async (editor: Editor, cameraId: string) => {
+    await editor.allowCamera();
+    await noteCameras(editor);
+    await openCamera(editor, { cameraId });
+    await cameraRuns(editor, FAKE[0]);
+    const now = (await editor.save()).scene.layers[1].cameraId;
+    const first = await editor.page.evaluate(() => (window as any).cameraTracks[0].getSettings().deviceId);
+    return now === cameraId ? "kept" : now === first ? "the first camera" : "something else";
+  };
+  knownBug("a file loses its camera where that isn't connected", { should: "kept", does: "the first camera" }, (editor) =>
+    saved(editor, "elsewhere"),
+  );
+  knownBug("the default camera is saved as the first one", { should: "kept", does: "the first camera" }, (editor) => saved(editor, ""));
+});
+
 describe("other bugs", () => {
   // The preview is not cleared between frames, so what is half transparent adds up until it is opaque. The export starts empty.
   knownBug("Luma Key on the whole scene looks different in the export", { should: "same", does: "different" }, async (editor) => {

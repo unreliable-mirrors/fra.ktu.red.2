@@ -505,6 +505,9 @@ button {
 .signalItem select {
   width: 100px;
 }
+camera-select select {
+  width: 180px;
+}
 
 .layerItem .settings {
   display: none;

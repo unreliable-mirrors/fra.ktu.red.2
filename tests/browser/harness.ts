@@ -75,6 +75,8 @@ export async function start() {
       "--enable-unsafe-swiftshader",
       "--use-angle=swiftshader",
       "--autoplay-policy=no-user-gesture-required",
+      // Two cameras that the browser pretends to have. A page still needs access: see allowCamera.
+      "--use-fake-device-for-media-stream=device-count=2",
       ...(process.env.CI ? ["--no-sandbox"] : []),
     ],
   });
@@ -175,6 +177,11 @@ export class Editor {
   /** Closes the tab only: Edge sometimes crashes when a context that downloaded something is closed. */
   async close() {
     await this.page.close();
+  }
+
+  /** As when the user has allowed the camera, or refused it. */
+  async allowCamera(allowed = true) {
+    await this.page.browserContext().overridePermissions(server.url.origin, allowed ? ["camera"] : []);
   }
 
   /** Clicks the button with exactly this text, with the mouse. */
