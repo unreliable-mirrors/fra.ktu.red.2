@@ -46,6 +46,15 @@ const LAYER_SHADERS = "editorScene.layers.!2.shaders";
 
 const select = (id: number) => store.setStore("activeThingId", id);
 
+/** The first modulator moves a layer, a shader in it, one on the scene and another modulator. */
+const assignFirstModulator = () => {
+  const { layers, shaders, modulators } = scene();
+  const signal = "modulator." + modulators[0].name;
+  layers[1].signaledFields = { panX: signal, panY: "signal.a", scale: signal };
+  layers[1].shaders[0].signaledFields = { pixelSize: signal };
+  shaders[0].signaledFields = { pixelSize: signal };
+  modulators[2].signaledFields = { hz: signal, phase: "scene.mouseX" };
+};
 
 /** Every undoable command, by class name: each case is done, undone and redone. */
 export const undoable: Record<string, Case[]> = {
@@ -256,6 +265,11 @@ export const undoable: Record<string, Case[]> = {
     {
       name: "the only one, with a layer selected",
       arrange: () => scene().modulators.splice(1, 2),
+      command: () => new RemoveModulatorCommand(scene().modulators[0]),
+    },
+    {
+      name: "that fields follow",
+      arrange: assignFirstModulator,
       command: () => new RemoveModulatorCommand(scene().modulators[0]),
     },
   ],

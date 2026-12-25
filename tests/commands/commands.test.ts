@@ -1,13 +1,15 @@
 import { resetScene, savedScene, scene, snapshot, store } from "./scene";
 import { exporting, notUndoable, undoable } from "./cases";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
   AVAILABLE_LAYERS,
   AVAILABLE_MODULATORS,
   AVAILABLE_SHADERS,
+  EventDispatcher,
   type SceneState,
 } from "fra.ktu.red-component";
+import { subscribeToModulatorUpdates } from "fra.ktu.red-component/dist/managers/modulator_manager";
 import {
   canRedo,
   canUndo,
@@ -204,6 +206,70 @@ describe("undo and redo", () => {
     executeCommand(new LoadFileCommand("editorScene", 2, "https://a.b/c.png"));
     undoCommand();
     expect(savedScene()).toEqual(before);
+  });
+});
+
+// #50: while a scene is shown, the library takes a removed modulator off every field by itself.
+describe("removing a modulator while the library shows the scene", () => {
+  beforeEach(() => {
+    store.setStore("application", { ticker: { add() {} } });
+    subscribeToModulatorUpdates("editorScene");
+    store.touch("editorScene.modulators");
+  });
+  afterEach(() => {
+    delete EventDispatcher.getInstance()._listeners["editorScene.modulators"];
+    store.setStore("instances", {});
+    store.setStore("application", undefined);
+  });
+
+  for (const c of undoable.RemoveModulatorCommand) {
+    test(`${c.name}: undone and redone`, () => {
+      c.arrange?.();
+      store.touch("editorScene.modulators");
+      const before = snapshot();
+      executeCommand(c.command());
+      const after = snapshot();
+      expect(JSON.stringify(after)).not.toContain('"modulator.');
+      for (let i = 0; i < 2; i++) {
+        undoCommand();
+        expect(snapshot()).toEqual(before);
+        redoCommand();
+        expect(snapshot()).toEqual(after);
+      }
+    });
+  }
+
+  test("a layer that was removed before keeps its assignment", () => {
+    const [modulator] = scene().modulators;
+    scene().layers[2].signaledFields.panX = "modulator." + modulator.name;
+    const before = snapshot();
+    executeCommand(new RemoveLayerCommand(scene().layers[2]));
+    executeCommand(new RemoveModulatorCommand(modulator));
+    undoCommand();
+    undoCommand();
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("what followed it is drawn again, after every step", () => {
+    const [modulator] = scene().modulators;
+    scene().layers[2].signaledFields.panX = "modulator." + modulator.name;
+    const seen: (string | undefined)[] = [];
+    const see = (layer: any) => seen.push(layer.signaledFields.panX);
+    const dispatcher = EventDispatcher.getInstance();
+    dispatcher.addEventListener("editorScene.layers.!3", "update", see);
+    const last = (step: () => void) => {
+      seen.length = 0;
+      step();
+      return seen.at(-1) ?? (seen.length ? "nothing" : "not drawn");
+    };
+    try {
+      const command = new RemoveModulatorCommand(modulator);
+      expect(last(() => executeCommand(command))).toBe("nothing");
+      expect(last(undoCommand)).toBe("modulator." + modulator.name);
+      expect(last(redoCommand)).toBe("nothing");
+    } finally {
+      dispatcher.removeEventListener("editorScene.layers.!3", "update", see);
+    }
   });
 });
 

@@ -1,12 +1,14 @@
 import { DataStore, ModulatorState } from "fra.ktu.red-component";
 import { ICommand } from "../icommand";
 import { touchThingsById } from "../../helpers/active_helper";
+import { SignalAssignments } from "../../helpers/signal_assignments";
 
 export class RemoveModulatorCommand implements ICommand {
   historyLabel = "RemoveModulatorCommand";
   state: ModulatorState;
   oldThingId!: number;
   position!: number;
+  assignments = new SignalAssignments();
   constructor(state: ModulatorState) {
     this.state = state;
   }
@@ -18,6 +20,7 @@ export class RemoveModulatorCommand implements ICommand {
       (modulator) => modulator.id === this.state.id,
     );
     modulators.splice(this.position, 1);
+    this.assignments.take(this.state.name);
     this.oldThingId = DataStore.getInstance().getStore("activeThingId");
 
     if (modulators.length > 0) {
@@ -37,25 +40,18 @@ export class RemoveModulatorCommand implements ICommand {
     }
 
     DataStore.getInstance().touch("editorScene.modulators");
+    this.assignments.touch();
   }
 
   revert() {
     const modulators: ModulatorState[] = DataStore.getInstance().getStore(
       "editorScene.modulators",
     );
-    console.log(
-      "Reverting RemoveModulatorCommand, inserting at position",
-      this.position,
-      [...modulators],
-    );
     modulators.splice(this.position, 0, this.state);
-    console.log(
-      "Reverting RemoveModulatorCommand, inserting at position",
-      this.position,
-      [...modulators],
-    );
+    this.assignments.putBack();
     DataStore.getInstance().setStore("activeThingId", this.oldThingId);
     DataStore.getInstance().touch("editorScene.modulators");
+    this.assignments.touch();
     touchThingsById(this.oldThingId);
   }
 }
