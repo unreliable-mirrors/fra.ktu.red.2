@@ -46,7 +46,6 @@ const LAYER_SHADERS = "editorScene.layers.!2.shaders";
 
 const select = (id: number) => store.setStore("activeThingId", id);
 
-const newIdOnRedo = "redo makes another copy, with a new random id";
 const lastOneSelection = "removing the only one forgets what was selected";
 const layerShaderMove =
   "undo looks for the shaders in the layer itself, and does nothing";
@@ -62,7 +61,6 @@ export const undoable: Record<string, Case[]> = {
     {
       name: "in the middle",
       command: () => new DuplicateLayerCommand(2),
-      redoFails: newIdOnRedo,
     },
   ],
   MoveLayerDownCommand: [
@@ -153,12 +151,10 @@ export const undoable: Record<string, Case[]> = {
     {
       name: "of the scene",
       command: () => new DuplicateShaderCommand(12),
-      redoFails: newIdOnRedo,
     },
     {
       name: "of a layer",
       command: () => new DuplicateShaderCommand(22, 2),
-      redoFails: newIdOnRedo,
     },
   ],
   MoveShaderDownCommand: [
@@ -247,7 +243,6 @@ export const undoable: Record<string, Case[]> = {
     {
       name: "in the middle",
       command: () => new DuplicateModulatorCommand(32),
-      redoFails: newIdOnRedo,
     },
   ],
   RemoveModulatorCommand: [

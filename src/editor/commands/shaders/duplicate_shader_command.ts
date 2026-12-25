@@ -4,7 +4,8 @@ import { ICommand } from "../icommand";
 export class DuplicateShaderCommand implements ICommand {
   historyLabel = "DuplicateShaderCommand";
   id: number;
-  newId!: number;
+  /** Made once, so that redo brings back the same copy, with the same id. */
+  copy?: ShaderLayerState;
   destinationLayerId?: number;
 
   constructor(id: number, destinationLayerId?: number) {
@@ -26,13 +27,12 @@ export class DuplicateShaderCommand implements ICommand {
     }
     state = shaders.find((s) => s.id === this.id) as ShaderLayerState;
     if (shaders && Array.isArray(shaders) && state) {
-      const duplicatedState = {
+      this.copy ??= {
         ...state,
         id: Math.floor(Math.random() * 1000000),
         name: state.name + "_copy",
       };
-      shaders.push(duplicatedState);
-      this.newId = duplicatedState.id;
+      shaders.push(this.copy);
       if (this.destinationLayerId !== undefined) {
         DataStore.getInstance().touch(
           "editorScene.layers.!" + this.destinationLayerId,
@@ -55,7 +55,7 @@ export class DuplicateShaderCommand implements ICommand {
       ) as ShaderLayerState[];
     }
     if (shaders && Array.isArray(shaders)) {
-      const index = shaders.findIndex((s) => s.id === this.newId);
+      const index = shaders.findIndex((s) => s.id === this.copy?.id);
       if (index !== -1) {
         shaders.splice(index, 1);
         if (this.destinationLayerId !== undefined) {

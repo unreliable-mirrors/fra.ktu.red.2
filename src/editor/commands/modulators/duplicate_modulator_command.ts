@@ -4,7 +4,8 @@ import { ICommand } from "../icommand";
 export class DuplicateModulatorCommand implements ICommand {
   historyLabel = "DuplicateModulatorCommand";
   id: number;
-  newId!: number;
+  /** Made once, so that redo brings back the same copy, with the same id. */
+  copy?: ModulatorState;
 
   constructor(id: number) {
     this.id = id;
@@ -21,13 +22,12 @@ export class DuplicateModulatorCommand implements ICommand {
       (modulator) => modulator.id === this.id,
     );
     if (modulatorToDuplicate) {
-      const duplicatedModulator = {
+      this.copy ??= {
         ...modulatorToDuplicate,
         id: Math.floor(Math.random() * 1000000),
         name: modulatorToDuplicate.name + "_copy",
       };
-      modulators.splice(position + 1, 0, duplicatedModulator);
-      this.newId = duplicatedModulator.id;
+      modulators.splice(position + 1, 0, this.copy);
       DataStore.getInstance().touch("editorScene.modulators");
     }
   }
@@ -37,7 +37,7 @@ export class DuplicateModulatorCommand implements ICommand {
       "editorScene.modulators",
     );
     const updatedModulators = modulators.filter(
-      (modulator) => modulator.id !== this.newId,
+      (modulator) => modulator.id !== this.copy?.id,
     );
     DataStore.getInstance().setStore(
       "editorScene.modulators",

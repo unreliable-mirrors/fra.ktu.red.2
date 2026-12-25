@@ -307,9 +307,9 @@ describe("a copy is independent of its original", () => {
   });
 });
 
-// Redo gives the copy a new random id, and what was done to the copy looks for the old one.
+// What was done to the copy looks for it by its id, so redo has to keep that.
 describe("redoing what was done to a copy", () => {
-  test.failing("a changed field of a duplicated layer comes back", () => {
+  test("a changed field of a duplicated layer comes back", () => {
     executeCommand(new DuplicateLayerCommand(2));
     executeCommand(
       new SetLayerFieldCommand(scene().layers[2].id, "panX", 0.1),
@@ -318,21 +318,20 @@ describe("redoing what was done to a copy", () => {
     undoCommand();
     redoCommand();
     redoCommand();
-    expect((scene().layers[2] as any).panX).toBe(0.1); // stays 0.5
+    expect((scene().layers[2] as any).panX).toBe(0.1);
   });
 
-  test.failing("removing a duplicated modulator removes that one", () => {
+  test("removing a duplicated modulator removes that one", () => {
     executeCommand(new DuplicateModulatorCommand(31));
     executeCommand(new RemoveModulatorCommand(scene().modulators[1]));
     undoCommand();
     undoCommand();
     redoCommand();
     redoCommand();
-    // Modulator 33, the last one, is removed instead.
     expect(scene().modulators.map((m) => m.id)).toEqual([31, 32, 33]);
   });
 
-  test.failing("moving a duplicated shader keeps the list whole", () => {
+  test("moving a duplicated shader keeps the list whole", () => {
     executeCommand(new DuplicateShaderCommand(11));
     const copy = scene().shaders[3].id;
     executeCommand(new MoveShaderDownCommand(copy));
@@ -343,7 +342,6 @@ describe("redoing what was done to a copy", () => {
     redoCommand();
     redoCommand();
     redoCommand();
-    // The first shader is lost, with an empty place left behind.
     expect(scene().shaders.slice(0, 3).map((s) => s?.id)).toEqual([11, 12, 13]);
   });
 });
