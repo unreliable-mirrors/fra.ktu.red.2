@@ -1,5 +1,6 @@
 import { DataStore, ModulatorState } from "fra.ktu.red-component";
 import { ICommand } from "../icommand";
+import { copyModulator } from "../../helpers/copy_helper";
 
 export class DuplicateModulatorCommand implements ICommand {
   historyLabel = "DuplicateModulatorCommand";
@@ -22,11 +23,7 @@ export class DuplicateModulatorCommand implements ICommand {
       (modulator) => modulator.id === this.id,
     );
     if (modulatorToDuplicate) {
-      this.copy ??= {
-        ...modulatorToDuplicate,
-        id: Math.floor(Math.random() * 1000000),
-        name: modulatorToDuplicate.name + "_copy",
-      };
+      this.copy ??= copyModulator(modulatorToDuplicate);
       modulators.splice(position + 1, 0, this.copy);
       DataStore.getInstance().touch("editorScene.modulators");
     }

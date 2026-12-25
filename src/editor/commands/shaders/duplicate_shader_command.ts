@@ -1,5 +1,6 @@
 import { DataStore, ShaderLayerState } from "fra.ktu.red-component";
 import { ICommand } from "../icommand";
+import { copyShader } from "../../helpers/copy_helper";
 
 export class DuplicateShaderCommand implements ICommand {
   historyLabel = "DuplicateShaderCommand";
@@ -27,11 +28,7 @@ export class DuplicateShaderCommand implements ICommand {
     }
     state = shaders.find((s) => s.id === this.id) as ShaderLayerState;
     if (shaders && Array.isArray(shaders) && state) {
-      this.copy ??= {
-        ...state,
-        id: Math.floor(Math.random() * 1000000),
-        name: state.name + "_copy",
-      };
+      this.copy ??= copyShader(state);
       shaders.push(this.copy);
       if (this.destinationLayerId !== undefined) {
         DataStore.getInstance().touch(

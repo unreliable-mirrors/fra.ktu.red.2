@@ -236,7 +236,7 @@ describe("what the commands do", () => {
   });
 });
 
-// #21: the copy is shallow, so what is nested belongs to both.
+// #21: also what is nested, at any depth.
 describe("a copy is independent of its original", () => {
   test("own fields", () => {
     executeCommand(new DuplicateLayerCommand(2));
@@ -245,28 +245,30 @@ describe("a copy is independent of its original", () => {
     expect((original as any).panX).toBe(0.5);
   });
 
-  test.failing("DuplicateLayerCommand: a field of a shader (#21)", () => {
+  test("DuplicateLayerCommand: a field of a shader (#21)", () => {
     executeCommand(new DuplicateLayerCommand(2));
     const [, original, copy] = scene().layers;
     executeCommand(
       new SetShaderFieldCommand(
-        21,
+        copy.shaders[0].id,
         "pixelSize",
         99,
         `editorScene.layers.!${copy.id}.shaders`,
       ),
     );
+    expect((copy.shaders[0] as any).pixelSize).toBe(99);
     expect((original.shaders[0] as any).pixelSize).toBe(10);
   });
 
-  test.failing("DuplicateLayerCommand: an added shader (#21)", () => {
+  test("DuplicateLayerCommand: an added shader (#21)", () => {
     executeCommand(new DuplicateLayerCommand(2));
     const [, original, copy] = scene().layers;
     executeCommand(new AddShaderCommand("blur", copy.id));
+    expect(copy.shaders).toHaveLength(4);
     expect(original.shaders).toHaveLength(3);
   });
 
-  test.failing("DuplicateLayerCommand: an assigned signal (#21)", () => {
+  test("DuplicateLayerCommand: an assigned signal (#21)", () => {
     executeCommand(new DuplicateLayerCommand(2));
     const [, original, copy] = scene().layers;
     executeCommand(
@@ -280,7 +282,7 @@ describe("a copy is independent of its original", () => {
     expect(original.signaledFields).toEqual({});
   });
 
-  test.failing("DuplicateShaderCommand: an assigned signal", () => {
+  test("DuplicateShaderCommand: an assigned signal", () => {
     executeCommand(new DuplicateShaderCommand(11));
     executeCommand(
       new AssignSignalCommand(
@@ -293,7 +295,7 @@ describe("a copy is independent of its original", () => {
     expect(scene().shaders[0].signaledFields).toEqual({});
   });
 
-  test.failing("DuplicateModulatorCommand: an assigned signal", () => {
+  test("DuplicateModulatorCommand: an assigned signal", () => {
     executeCommand(new DuplicateModulatorCommand(31));
     executeCommand(
       new AssignSignalCommand(
@@ -304,6 +306,53 @@ describe("a copy is independent of its original", () => {
       ),
     );
     expect(scene().modulators[0].signaledFields).toEqual({});
+  });
+
+  test("DuplicateLayerCommand: no object belongs to both, and no id is used twice", () => {
+    scene().layers[1].shaders[0].signaledFields.pixelSize = "signal.a";
+    executeCommand(new DuplicateLayerCommand(2));
+    const [, original, copy] = scene().layers;
+
+    const objects = (value: unknown): object[] =>
+      value && typeof value === "object"
+        ? [value, ...Object.values(value).flatMap(objects)]
+        : [];
+    const own = new Set(objects(original));
+    expect(objects(copy).filter((object) => own.has(object))).toEqual([]);
+
+    const ids = [
+      ...scene().layers.flatMap((l) => [l, ...l.shaders]),
+      ...scene().shaders,
+      ...scene().modulators,
+    ].map((thing) => thing.id);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    // Besides ids and the name of the layer, they are the same.
+    const withoutIds = (layer: typeof copy) => ({
+      ...layer,
+      id: 0,
+      name: "",
+      shaders: layer.shaders.map((shader) => ({ ...shader, id: 0 })),
+    });
+    expect(withoutIds(copy)).toEqual(withoutIds(original));
+  });
+
+  test("DuplicateLayerCommand: a mask keeps its layer, unless that is the copied one", () => {
+    const [mask, self] = scene().layers[1].shaders as any[];
+    mask.baseLayerId = 3;
+    self.maskLayerId = 2;
+    executeCommand(new DuplicateLayerCommand(2));
+    const copy = scene().layers[2];
+    expect((copy.shaders[0] as any).baseLayerId).toBe(3);
+    expect((copy.shaders[1] as any).maskLayerId).toBe(copy.id);
+    expect(self.maskLayerId).toBe(2);
+  });
+
+  test("DuplicateModulatorCommand: two copies have two names, for the signals", () => {
+    executeCommand(new DuplicateModulatorCommand(31));
+    executeCommand(new DuplicateModulatorCommand(31));
+    const names = scene().modulators.map((modulator) => modulator.name);
+    expect(new Set(names).size).toBe(5);
   });
 });
 
@@ -319,6 +368,25 @@ describe("redoing what was done to a copy", () => {
     redoCommand();
     redoCommand();
     expect((scene().layers[2] as any).panX).toBe(0.1);
+  });
+
+  test("a changed shader of a duplicated layer comes back", () => {
+    executeCommand(new DuplicateLayerCommand(2));
+    const copy = scene().layers[2];
+    executeCommand(
+      new SetShaderFieldCommand(
+        copy.shaders[0].id,
+        "pixelSize",
+        99,
+        `editorScene.layers.!${copy.id}.shaders`,
+      ),
+    );
+    const after = snapshot();
+    undoCommand();
+    undoCommand();
+    redoCommand();
+    redoCommand();
+    expect(snapshot()).toEqual(after);
   });
 
   test("removing a duplicated modulator removes that one", () => {

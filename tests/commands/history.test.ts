@@ -66,7 +66,7 @@ describe("changes of one field become one entry", () => {
   });
 
   test("not of another field, thing or owner, nor with something in between", () => {
-    // The same id in two places, as in a duplicated layer.
+    // The same id in two places, as in a file with a layer duplicated before #21.
     scene().shaders[0].id = 21;
     const before = snapshot();
     const commands = [
