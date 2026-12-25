@@ -43,7 +43,7 @@ class BindModulatorButton extends KTUComponent {
         })}
       </select>
     ) : (
-      <> </>
+      <span></span>
     );
   }
 

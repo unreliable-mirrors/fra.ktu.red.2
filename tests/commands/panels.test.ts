@@ -31,7 +31,7 @@ describe("a new scene while the panels show the old one", () => {
       (item) => item.querySelector(".title")?.textContent,
     );
 
-  for (const [thing, id] of Object.entries({ layer: 2, "layer's shader": 22, "scene's shader": 12, modulator: 31 })) {
+  for (const [thing, id] of Object.entries({ layer: 2, "layer's shader": 22, "scene's shader": 12, modulator: 32 })) {
     test(`with a ${thing} selected`, () => {
       executeCommand(new ActivateThingCommand(id));
       expect(ui.querySelectorAll(".active .settings generic-input").length).toBeGreaterThan(0);

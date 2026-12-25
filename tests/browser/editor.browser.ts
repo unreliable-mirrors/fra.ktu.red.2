@@ -398,6 +398,53 @@ describe("File Info", () => {
   });
 });
 
+describe("the settings of a new modulator (#58)", () => {
+  const settings = {
+    random: { hz: 2, salt: 7, factor: 3, offset: 0.25 },
+    compressor: { cutoff: 0.75, highCompress: false, highValue: 2, lowCompress: false, lowValue: 0.5, dryWet: 0.25 },
+  };
+  for (const [type, values] of Object.entries(settings)) {
+    inEditor(`${type}: each shows and is saved`, async (editor) => {
+      await editor.click(type, "modulators-panel");
+      const rows = () =>
+        editor.page.$$eval("modulator-item .settings > div", (rows) =>
+          rows.map((row) => {
+            const input = row.querySelector("input");
+            return {
+              field: row.firstElementChild!.textContent!.trim().slice(0, -1),
+              value: input && (input.type === "checkbox" ? input.checked : Number(input.value)),
+              signal: row.querySelector("select") !== null,
+            };
+          }),
+        );
+      const before = (await editor.save()).scene.modulators[0];
+      const noSignal = ["salt", "highCompress", "lowCompress"];
+      const shown = (state: any) =>
+        [...(type === "compressor" ? ["signal"] : []), ...Object.keys(values)].map((field) => ({
+          field,
+          value: field === "signal" ? null : state[field],
+          signal: !noSignal.includes(field),
+        }));
+      expect(await rows()).toEqual(shown(before));
+
+      for (const [field, value] of Object.entries(values)) {
+        if (typeof value === "number") await editor.set("modulators-panel", field, String(value));
+        else await editor.page.click(`modulator-item .settings > div:nth-child(${shown(before).findIndex((row) => row.field === field) + 1}) input`);
+      }
+      const after = (await editor.save()).scene.modulators[0];
+      expect(after).toEqual({ ...before, ...values });
+      // Selecting something else and coming back draws them again.
+      await editor.page.click("layer-item .title");
+      await editor.page.click("modulator-item .title");
+      expect(await rows()).toEqual(shown(after));
+      await editor.choose("modulators-panel", type === "compressor" ? "signal" : "hz", "scene.elapsedRatio");
+      expect((await editor.save()).scene.modulators[0].signaledFields).toEqual({
+        [type === "compressor" ? "signal" : "hz"]: "scene.elapsedRatio",
+      });
+    });
+  }
+});
+
 describe("other bugs", () => {
   // The library places a layer by `rotation`, which files from before 9 August 2026 lack.
   knownBug("the pictures of an old file don't show", { should: "as before", does: "black" }, async (editor) => {
@@ -454,14 +501,4 @@ describe("other bugs", () => {
     const preview = await show(editor, parse("shader_scramble"));
     return preview.differs(await editor.exportFrame()) < SAME ? "same" : "different";
   });
-
-  // The settings that take no signal draw something that is not an element.
-  for (const modulator of ["random", "compressor"]) {
-    knownBug(`the settings of ${modulator} report errors`, { should: "none", does: "errors" }, async (editor) => {
-      await editor.click(modulator, "modulators-panel");
-      await editor.page.waitForSelector("modulator-item .settings");
-      expect(editor.errors.filter((error) => !error.includes("parameter 1 is not of type 'Node'"))).toEqual([]);
-      return editor.errors.length > 0 ? "errors" : "none";
-    });
-  }
 });
