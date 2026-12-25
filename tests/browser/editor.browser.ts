@@ -36,7 +36,7 @@ const SAME = 0.005;
  * What these put over the whole scene shows differently in the preview: see the known bugs at the end.
  * For the masks it depends on which picture loads first.
  */
-const PREVIEW_DIFFERS = ["shader_luma_key", "shader_mask_from", "shader_mask_to", "shader_scramble"];
+const PREVIEW_DIFFERS = ["shader_luma_key", "shader_mask_from", "shader_mask_to"];
 
 describe("saved files", () => {
   test("there is one for each shader and modulator of the library", () => {
@@ -643,20 +643,20 @@ describe("the camera of a layer (#27)", () => {
     });
   }
 
-  // The library writes the id of the camera that it falls back to into the scene.
-  const saved = async (editor: Editor, cameraId: string) => {
-    await editor.allowCamera();
-    await noteCameras(editor);
-    await openCamera(editor, { cameraId });
-    await cameraRuns(editor, FAKE[0]);
-    const now = (await editor.save()).scene.layers[1].cameraId;
-    const first = await editor.page.evaluate(() => (window as any).cameraTracks[0].getSettings().deviceId);
-    return now === cameraId ? "kept" : now === first ? "the first camera" : "something else";
-  };
-  knownBug("a file loses its camera where that isn't connected", { should: "kept", does: "the first camera" }, (editor) =>
-    saved(editor, "elsewhere"),
-  );
-  knownBug("the default camera is saved as the first one", { should: "kept", does: "the first camera" }, (editor) => saved(editor, ""));
+  for (const [camera, cameraId, chosen] of [
+    ["a camera that isn't connected", "elsewhere", "Unknown camera (not connected)"],
+    ["the default camera", "", "Default camera"],
+  ] as const) {
+    inEditor(`a file keeps ${camera} (#62)`, async (editor) => {
+      await editor.allowCamera();
+      await noteCameras(editor);
+      await openCamera(editor, { cameraId });
+      await cameraRuns(editor, FAKE[0]);
+      expect((await editor.save()).scene).toEqual(withCamera({ cameraId }));
+      await editor.page.waitForFunction(() => document.querySelectorAll("camera-select option").length >= 3);
+      expect((await cameraMenu(editor)).chosen).toBe(chosen);
+    });
+  }
 });
 
 describe("other bugs", () => {
@@ -676,11 +676,5 @@ describe("other bugs", () => {
     await editor.set("layers-panel", "panX", "0.9");
     await editor.frames();
     return (await editor.preview()).differs(await editor.exportFrame()) === 0 ? "same" : "trail";
-  });
-
-  // 6 to 9 % of the pixels: probably because its noise depends on exact coordinates, which an export rounds differently.
-  knownBug("Scramble comes out differently in the export", { should: "same", does: "different" }, async (editor) => {
-    const preview = await show(editor, parse("shader_scramble"));
-    return preview.differs(await editor.exportFrame()) < SAME ? "same" : "different";
   });
 });
