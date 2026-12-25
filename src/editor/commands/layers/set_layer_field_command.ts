@@ -1,5 +1,6 @@
 import { LayerState } from "fra.ktu.red-component";
 import { ICommand } from "../icommand";
+import { OriginalField } from "../../helpers/original_field";
 import { DataStore } from "fra.ktu.red-component";
 import { EventDispatcher } from "fra.ktu.red-component";
 
@@ -8,7 +9,7 @@ export class SetLayerFieldCommand implements ICommand {
   id: number;
   field: string;
   value: string | boolean | number;
-  oldValue!: string | boolean | number;
+  original = new OriginalField();
 
   constructor(id: number, field: string, value: string | boolean | number) {
     this.id = id;
@@ -21,9 +22,7 @@ export class SetLayerFieldCommand implements ICommand {
     const layer = layers.find((layer) => layer.id === this.id);
     console.log("SetLayerFieldCommand executing", layer);
     if (layer) {
-      if (this.oldValue === undefined) {
-        this.oldValue = (layer as any)[this.field];
-      }
+      this.original.keep(layer, this.field);
       (layer as any)[this.field] = this.value;
       if (this.field === "visible") {
         DataStore.getInstance().touch(`editorScene.layers.!${this.id}`);
@@ -44,7 +43,7 @@ export class SetLayerFieldCommand implements ICommand {
       DataStore.getInstance().getStore("editorScene.layers");
     const layer = layers.find((layer) => layer.id === this.id);
     if (layer) {
-      (layer as any)[this.field] = this.oldValue;
+      this.original.putBack(layer, this.field);
       if (this.field === "visible") {
         DataStore.getInstance().touch(`editorScene.layers.!${this.id}`);
       } else {
@@ -53,7 +52,7 @@ export class SetLayerFieldCommand implements ICommand {
           "change",
           {
             field: this.field,
-            value: this.oldValue,
+            value: (layer as any)[this.field],
           },
         );
       }

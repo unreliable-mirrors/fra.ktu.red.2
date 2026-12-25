@@ -87,7 +87,7 @@ export function executeCommand(command: ICommand) {
 
       // If the value has returned to the original, remove the command from history
       if (
-        (previousCommand as any).oldValue === (previousCommand as any).value
+        (previousCommand as any).original.is((previousCommand as any).value)
       ) {
         console.log("Value returned to original, removing from history");
         commandsQueue.pop();

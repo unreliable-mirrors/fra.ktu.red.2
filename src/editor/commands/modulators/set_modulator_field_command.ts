@@ -4,13 +4,14 @@ import {
   ModulatorState,
 } from "fra.ktu.red-component";
 import { ICommand } from "../icommand";
+import { OriginalField } from "../../helpers/original_field";
 
 export class SetModulatorFieldCommand implements ICommand {
   historyLabel = "SetModulatorFieldCommand";
   id: number;
   field: string;
   value: string | boolean | number;
-  oldValue!: string | boolean | number;
+  original = new OriginalField();
 
   constructor(id: number, field: string, value: string | boolean | number) {
     this.id = id;
@@ -23,9 +24,7 @@ export class SetModulatorFieldCommand implements ICommand {
     );
     const modulator = modulators.find((modulator) => modulator.id === this.id);
     if (modulator) {
-      if (this.oldValue === undefined) {
-        this.oldValue = (modulator as any)[this.field];
-      }
+      this.original.keep(modulator, this.field);
       (modulator as any)[this.field] = this.value;
       EventDispatcher.getInstance().dispatchEvent(
         "editorScene.modulators.!" + this.id,
@@ -43,13 +42,13 @@ export class SetModulatorFieldCommand implements ICommand {
     );
     const modulator = modulators.find((modulator) => modulator.id === this.id);
     if (modulator) {
-      (modulator as any)[this.field] = this.oldValue;
+      this.original.putBack(modulator, this.field);
       EventDispatcher.getInstance().dispatchEvent(
         "editorScene.modulators.!" + this.id,
         "change",
         {
           field: this.field,
-          value: this.oldValue,
+          value: (modulator as any)[this.field],
         },
       );
     }

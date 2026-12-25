@@ -95,9 +95,8 @@ describe("changes of one field become one entry", () => {
     expect(snapshot()).toEqual(before);
   });
 
-  // A new mask has no baseLayerId yet. The second choice takes the first for the original
-  // value, sees "back at the original" and drops the entry: neither can be undone.
-  test.failing("also of a field that didn't exist, as the layer of a mask", () => {
+  // A new mask has no baseLayerId yet.
+  test("also of a field that didn't exist, as the layer of a mask", () => {
     executeCommand(new AddShaderCommand("mask_to"));
     const { id } = scene().shaders[3];
     const before = snapshot();
@@ -110,6 +109,30 @@ describe("changes of one field become one entry", () => {
     expect(done()).toHaveLength(2); // the added shader, and the choice
     undoCommand();
     expect(snapshot()).toEqual(before);
+    expect(scene().shaders[3]).not.toHaveProperty("baseLayerId");
+    redoCommand();
+    expect((scene().shaders[3] as any).baseLayerId).toBe(3);
+  });
+
+  test("a field that didn't exist is taken out again, in a layer, modulator or shader", () => {
+    const things = [
+      scene().layers[1],
+      scene().modulators[0],
+      scene().layers[1].shaders[0],
+    ] as any[];
+    const fields = ["panX", "hz", "pixelSize"];
+    things.forEach((thing, i) => delete thing[fields[i]]);
+    const sets = Object.values(setters);
+    sets.forEach((set, i) => {
+      executeCommand(set(0.1));
+      executeCommand(set(0.2));
+      executeCommand(set(0.1));
+      expect(done()).toHaveLength(i + 1);
+    });
+    sets.forEach(() => undoCommand());
+    things.forEach((thing, i) => expect(thing).not.toHaveProperty(fields[i]));
+    sets.forEach(() => redoCommand());
+    things.forEach((thing, i) => expect(thing[fields[i]]).toBe(0.1));
   });
 });
 

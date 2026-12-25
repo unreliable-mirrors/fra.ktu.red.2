@@ -4,13 +4,14 @@ import {
   ShaderLayerState,
 } from "fra.ktu.red-component";
 import { ICommand } from "../icommand";
+import { OriginalField } from "../../helpers/original_field";
 
 export class SetShaderFieldCommand implements ICommand {
   historyLabel = "SetShaderFieldCommand";
   id: number;
   field: string;
   value: string | boolean | number;
-  oldValue!: string | boolean | number;
+  original = new OriginalField();
   owner: string;
 
   constructor(
@@ -32,9 +33,7 @@ export class SetShaderFieldCommand implements ICommand {
     const shader = shaders.find((shader) => shader.id === this.id);
     console.log("SHADER", shader);
     if (shader) {
-      if (this.oldValue === undefined) {
-        this.oldValue = (shader as any)[this.field];
-      }
+      this.original.keep(shader, this.field);
       (shader as any)[this.field] = this.value;
       if (this.field === "visible") {
         DataStore.getInstance().touch(`${this.owner}.!${this.id}`);
@@ -56,7 +55,7 @@ export class SetShaderFieldCommand implements ICommand {
     );
     const shader = shaders.find((shader) => shader.id === this.id);
     if (shader) {
-      (shader as any)[this.field] = this.oldValue;
+      this.original.putBack(shader, this.field);
       if (this.field === "visible") {
         DataStore.getInstance().touch(`${this.owner}.!${this.id}`);
       } else {
@@ -65,7 +64,7 @@ export class SetShaderFieldCommand implements ICommand {
           "change",
           {
             field: this.field,
-            value: this.oldValue,
+            value: (shader as any)[this.field],
           },
         );
       }
