@@ -11,6 +11,10 @@ import {
   undoCommand,
 } from "../../src/ktu/helpers/commands_manager";
 import type { ICommand } from "../../src/editor/commands/icommand";
+import { AddSignalCommand } from "../../src/editor/commands/add_signal_command";
+import { AssignEmulatorCommand } from "../../src/editor/commands/assign_emulator_command";
+import { NewStateCommand } from "../../src/editor/commands/new_state_command";
+import { BindEmulatorButtonComponent } from "../../src/editor/ui/panels/components/modulators/bind_emulator_button";
 import { ActivateThingCommand } from "../../src/editor/commands/activate_thing_command";
 import { SetLayerFieldCommand } from "../../src/editor/commands/layers/set_layer_field_command";
 import { ToggleLayerCommand } from "../../src/editor/commands/layers/toggle_layer_command";
@@ -244,4 +248,42 @@ describe("going through the history", () => {
       expect(undone()).toHaveLength(2);
     });
   }
+});
+
+describe("the emulators of a scene (#64)", () => {
+  const emulator = (name = "a") => store.getStore(`signals.${name}.emulator`);
+
+  // An opened file, a restored session, and a new file.
+  for (const next of ["a scene with the same names and ids", "a new one"]) {
+    test(`don't stay when it is replaced by ${next}`, () => {
+      const menu = BindEmulatorButtonComponent({
+        binding: "signals.a.emulator,editorScene.modulators",
+        signalName: "a",
+      });
+      document.body.appendChild(menu);
+      const shown = () => menu.querySelector("select")!.value;
+      executeCommand(new AssignEmulatorCommand("a", "31"));
+      expect(shown()).toBe("31");
+
+      const same = JSON.parse(JSON.stringify(scene()));
+      executeCommand(new NewStateCommand(next === "a new one" ? undefined : same));
+      expect(emulator()).toBeUndefined();
+      expect(shown()).toBe("");
+      menu.remove();
+    });
+  }
+
+  test("can be undone and redone in the next scene", () => {
+    executeCommand(new AssignEmulatorCommand("a", "31"));
+    executeCommand(new NewStateCommand());
+    executeCommand(new AddSignalCommand("a"));
+    expect(emulator()).toBeUndefined();
+    executeCommand(new AssignEmulatorCommand("a", "32"));
+    undoCommand();
+    expect(emulator()).toBeUndefined();
+    undoCommand();
+    redoCommand();
+    redoCommand();
+    expect(emulator()).toBe("32");
+  });
 });

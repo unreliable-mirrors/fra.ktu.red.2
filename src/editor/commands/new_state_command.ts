@@ -36,6 +36,9 @@ export class NewStateCommand implements ICommand {
     const activeThingId = DataStore.getInstance().getStore("activeThingId");
     DataStore.getInstance().setStore("activeThingId", null);
     touchThingsById(activeThingId);
+    // The emulators of the signals aren't part of a scene, and would stay for signals of the same
+    // name. They go first, so that nothing is drawn with those of the old scene.
+    DataStore.getInstance().setStore("signals", {});
     DataStore.getInstance().setStore(
       "editorScene",
       this.payload ? this.payload : state,

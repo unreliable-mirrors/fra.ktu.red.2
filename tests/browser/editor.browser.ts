@@ -588,6 +588,38 @@ describe("the emulator of a signal (#61)", () => {
     await editor.frames();
     expect((await editor.preview()).differs(start)).toBeGreaterThan(0.1);
   });
+
+  inEditor("it doesn't stay for a scene with the same names and ids (#64)", async (editor) => {
+    const scene: Scene = { ...parse("modulator_lfo"), signals: ["knob"] };
+    const lfo = scene.modulators[0];
+    await show(editor, scene);
+    const menu = "bind-emulator-button select";
+    const shown = () => editor.page.$eval(menu, (menu) => (menu as HTMLSelectElement).selectedOptions[0]!.textContent);
+    const assign = async () => {
+      await editor.page.select(menu, String(lfo.id));
+      expect(await shown()).toBe(lfo.name);
+    };
+    await assign();
+
+    // Open File.
+    await show(editor, { ...scene, name: "opened" });
+    expect(await shown()).toBe("No Emulator");
+    await editor.page.click("layer-item .title");
+    await editor.choose("layers-panel", "panX", "signal.knob");
+    await editor.frames();
+    const still = await editor.preview();
+    for (let i = 0; i < 5; i++) await editor.page.click("#skip-next");
+    await editor.frames();
+    expect((await editor.preview()).differs(still)).toBe(0);
+    await assign();
+
+    // New File.
+    await editor.newFile();
+    await editor.page.type(".signal-input", "knob");
+    await editor.page.keyboard.press("Enter");
+    await editor.page.waitForSelector(menu);
+    expect(await shown()).toBe("No Emulator");
+  });
 });
 
 /** A scene with a camera, as in a file. */
