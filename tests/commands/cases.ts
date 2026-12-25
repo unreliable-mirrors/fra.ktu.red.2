@@ -46,7 +46,6 @@ const LAYER_SHADERS = "editorScene.layers.!2.shaders";
 
 const select = (id: number) => store.setStore("activeThingId", id);
 
-const lastOneSelection = "removing the only one forgets what was selected";
 
 /** Every undoable command, by class name: each case is done, undone and redone. */
 export const undoable: Record<string, Case[]> = {
@@ -90,7 +89,6 @@ export const undoable: Record<string, Case[]> = {
         scene().layers.splice(1, 1);
       },
       command: () => new RemoveLayerCommand(scene().layers[0]),
-      undoFails: lastOneSelection,
     },
   ],
   SetLayerFieldCommand: [
@@ -190,7 +188,6 @@ export const undoable: Record<string, Case[]> = {
         select(11);
       },
       command: () => new RemoveShaderCommand(scene().shaders[0]),
-      undoFails: lastOneSelection,
     },
     {
       name: "the only one of a layer",
@@ -199,7 +196,6 @@ export const undoable: Record<string, Case[]> = {
         select(21);
       },
       command: () => new RemoveShaderCommand(scene().layers[1].shaders[0], 2),
-      undoFails: lastOneSelection,
     },
   ],
   SetShaderFieldCommand: [
@@ -256,7 +252,11 @@ export const undoable: Record<string, Case[]> = {
         select(31);
       },
       command: () => new RemoveModulatorCommand(scene().modulators[0]),
-      undoFails: lastOneSelection,
+    },
+    {
+      name: "the only one, with a layer selected",
+      arrange: () => scene().modulators.splice(1, 2),
+      command: () => new RemoveModulatorCommand(scene().modulators[0]),
     },
   ],
   SetModulatorFieldCommand: [
@@ -295,13 +295,20 @@ export const undoable: Record<string, Case[]> = {
 
   AddSignalCommand: [
     { name: "a new one", command: () => new AddSignalCommand("d") },
+    {
+      name: "named as a removed one with an emulator",
+      arrange: () => {
+        executeCommand(new AssignEmulatorCommand("a", "31"));
+        executeCommand(new RemoveSignalCommand("a"));
+      },
+      command: () => new AddSignalCommand("a"),
+    },
   ],
   RemoveSignalCommand: [
     { name: "at the end", command: () => new RemoveSignalCommand("c") },
     {
       name: "in the middle",
       command: () => new RemoveSignalCommand("b"),
-      undoFails: "undo puts the signal at the end, not where it was",
     },
   ],
   AssignEmulatorCommand: [
@@ -313,7 +320,6 @@ export const undoable: Record<string, Case[]> = {
       name: "instead of another",
       arrange: () => executeCommand(new AssignEmulatorCommand("a", "31")),
       command: () => new AssignEmulatorCommand("a", "32"),
-      undoFails: "undo takes the emulator off instead of putting back the old",
     },
   ],
 

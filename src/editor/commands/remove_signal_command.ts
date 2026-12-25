@@ -4,6 +4,7 @@ import { ICommand } from "./icommand";
 export class RemoveSignalCommand implements ICommand {
   historyLabel = "RemoveSignalCommand";
   signalName: string;
+  position = -1;
 
   constructor(signalName: string) {
     this.signalName = signalName;
@@ -12,9 +13,9 @@ export class RemoveSignalCommand implements ICommand {
   execute() {
     const scene = DataStore.getInstance().getStore("editorScene") as SceneState;
     if (scene && Array.isArray(scene.signals)) {
-      const index = scene.signals.indexOf(this.signalName);
-      if (index !== -1) {
-        scene.signals.splice(index, 1);
+      this.position = scene.signals.indexOf(this.signalName);
+      if (this.position !== -1) {
+        scene.signals.splice(this.position, 1);
         DataStore.getInstance().touch("editorScene.signals");
       }
     }
@@ -22,8 +23,8 @@ export class RemoveSignalCommand implements ICommand {
 
   revert() {
     const scene = DataStore.getInstance().getStore("editorScene") as SceneState;
-    if (scene && Array.isArray(scene.signals)) {
-      scene.signals.push(this.signalName);
+    if (scene && Array.isArray(scene.signals) && this.position !== -1) {
+      scene.signals.splice(this.position, 0, this.signalName);
       DataStore.getInstance().touch("editorScene.signals");
     }
   }

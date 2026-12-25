@@ -18,13 +18,13 @@ export class RemoveModulatorCommand implements ICommand {
       (modulator) => modulator.id === this.state.id,
     );
     modulators.splice(this.position, 1);
+    this.oldThingId = DataStore.getInstance().getStore("activeThingId");
 
     if (modulators.length > 0) {
       let nPosition = this.position;
       if (nPosition >= modulators.length) {
         nPosition = modulators.length - 1;
       }
-      this.oldThingId = DataStore.getInstance().getStore("activeThingId");
       if (this.oldThingId === this.state.id) {
         DataStore.getInstance().setStore(
           "activeThingId",
@@ -54,12 +54,8 @@ export class RemoveModulatorCommand implements ICommand {
       this.position,
       [...modulators],
     );
-    if (this.oldThingId === this.state.id) {
-      DataStore.getInstance().setStore("activeThingId", this.state.id);
-    } else {
-      touchThingsById(this.oldThingId);
-    }
-
+    DataStore.getInstance().setStore("activeThingId", this.oldThingId);
     DataStore.getInstance().touch("editorScene.modulators");
+    touchThingsById(this.oldThingId);
   }
 }

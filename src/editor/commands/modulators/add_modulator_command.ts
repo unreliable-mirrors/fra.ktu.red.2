@@ -9,6 +9,7 @@ import {
 import { ICommand } from "../icommand";
 import { SceneState } from "fra.ktu.red-component";
 import { touchThingsById } from "../../helpers/active_helper";
+import { NameNumber } from "../../helpers/name_number";
 
 export class AddModulatorCommand implements ICommand {
   historyLabel = "AddModulatorCommand";
@@ -16,6 +17,7 @@ export class AddModulatorCommand implements ICommand {
   oldId!: number;
   modulatorType: string;
   createdModulatorState?: ModulatorState;
+  nameNumber = new NameNumber();
   constructor(modulatorType: string) {
     this.modulatorType = modulatorType;
   }
@@ -23,6 +25,7 @@ export class AddModulatorCommand implements ICommand {
     const scene: SceneState = DataStore.getInstance().getStore("editorScene");
     let modulatorState: ModulatorState;
     if (!this.createdModulatorState) {
+      this.nameNumber.taking();
       switch (this.modulatorType) {
         case "lfo":
           modulatorState = LfoModulator.getDefaultState("editorScene");
@@ -41,9 +44,11 @@ export class AddModulatorCommand implements ICommand {
         default:
           modulatorState = LfoModulator.getDefaultState("editorScene");
       }
+      this.nameNumber.taken();
       this.createdModulatorState = modulatorState;
     } else {
       modulatorState = this.createdModulatorState;
+      this.nameNumber.takeAgain();
     }
 
     scene.modulators.push(modulatorState);
@@ -54,6 +59,7 @@ export class AddModulatorCommand implements ICommand {
     DataStore.getInstance().touch("editorScene.modulators");
   }
   revert(): void {
+    this.nameNumber.giveBack();
     const scene: SceneState = DataStore.getInstance().getStore("editorScene");
     scene.modulators = scene.modulators.filter(
       (modulator) => modulator.id !== this.id,

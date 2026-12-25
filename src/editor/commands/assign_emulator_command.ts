@@ -4,6 +4,7 @@ import { ICommand } from "./icommand";
 export class AssignEmulatorCommand implements ICommand {
   historyLabel = "AssignEmulatorCommand";
   modulatorId: string | null;
+  oldModulatorId?: string | null;
   signalName: string | null;
 
   constructor(signalName: string | null, modulatorId: string | null) {
@@ -12,6 +13,9 @@ export class AssignEmulatorCommand implements ICommand {
   }
 
   execute() {
+    this.oldModulatorId = DataStore.getInstance().getStore(
+      "signals." + this.signalName + ".emulator",
+    );
     DataStore.getInstance().setStore(
       "signals." + this.signalName + ".emulator",
       this.modulatorId,
@@ -21,7 +25,7 @@ export class AssignEmulatorCommand implements ICommand {
   revert() {
     DataStore.getInstance().setStore(
       "signals." + this.signalName + ".emulator",
-      undefined,
+      this.oldModulatorId,
     );
   }
 }

@@ -8,6 +8,7 @@ import {
 } from "fra.ktu.red-component";
 import { ICommand } from "../icommand";
 import { touchThingsById } from "../../helpers/active_helper";
+import { NameNumber } from "../../helpers/name_number";
 
 export class AddLayerCommand implements ICommand {
   historyLabel = "AddLayerCommand";
@@ -16,6 +17,7 @@ export class AddLayerCommand implements ICommand {
   oldShaderId!: number;
   layerType: string;
   createdLayerState?: DisplayLayerState;
+  nameNumber = new NameNumber();
 
   constructor(layerType: string) {
     this.layerType = layerType;
@@ -26,6 +28,7 @@ export class AddLayerCommand implements ICommand {
     let layerState: DisplayLayerState;
 
     if (!this.createdLayerState) {
+      this.nameNumber.taking();
       switch (this.layerType) {
         case "background":
           layerState = BackgroundLayer.getDefaultState("editorScene");
@@ -39,9 +42,11 @@ export class AddLayerCommand implements ICommand {
         default:
           layerState = BackgroundLayer.getDefaultState("editorScene");
       }
+      this.nameNumber.taken();
       this.createdLayerState = layerState;
     } else {
       layerState = this.createdLayerState;
+      this.nameNumber.takeAgain();
     }
 
     scene.layers.push(layerState);
@@ -54,6 +59,7 @@ export class AddLayerCommand implements ICommand {
   }
 
   revert(): void {
+    this.nameNumber.giveBack();
     const scene: SceneState = DataStore.getInstance().getStore("editorScene");
     scene.layers = scene.layers.filter((layer) => layer.id !== this.id);
 

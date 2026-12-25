@@ -25,6 +25,7 @@ import { AddLayerCommand } from "../../src/editor/commands/layers/add_layer_comm
 import { DuplicateLayerCommand } from "../../src/editor/commands/layers/duplicate_layer_command";
 import { MoveLayerDownCommand } from "../../src/editor/commands/layers/move_layer_down_command";
 import { MoveLayerUpCommand } from "../../src/editor/commands/layers/move_layer_up_command";
+import { RemoveLayerCommand } from "../../src/editor/commands/layers/remove_layer_command";
 import { SetLayerFieldCommand } from "../../src/editor/commands/layers/set_layer_field_command";
 import { LoadFileCommand } from "../../src/editor/commands/load_file_command";
 import { AddModulatorCommand } from "../../src/editor/commands/modulators/add_modulator_command";
@@ -116,20 +117,91 @@ describe("undo and redo", () => {
     }
   }
 
-  // Undo leaves the number used, so the next layer is called background_22.
-  test.failing("undo Add* gives back the number used in the name", () => {
+  test("undo Add* gives back the number used in the name", () => {
     const before = savedScene();
     executeCommand(new AddLayerCommand("background"));
     undoCommand();
     expect(savedScene()).toEqual(before);
   });
 
-  // Nothing ever takes a file out of the scene: it stays in every saved .red file.
-  test.failing("undo LoadFileCommand takes the file out of the scene", () => {
+  test("the number in the name: no two things get the same one", () => {
+    const add = [
+      () => new AddLayerCommand("background"),
+      () => new AddShaderCommand("blur"),
+      () => new AddShaderCommand("blur", 2),
+      () => new AddModulatorCommand("lfo"),
+    ];
+    const before = savedScene();
+    add.forEach((make) => executeCommand(make()));
+    const after = savedScene();
+    expect(after.counter).toBe(24);
+    add.forEach(() => undoCommand());
+    expect(savedScene()).toEqual(before);
+    add.forEach(() => redoCommand());
+    expect(savedScene()).toEqual(after);
+
+    undoCommand();
+    undoCommand();
+    add.forEach((make) => executeCommand(make()));
+    const names = [
+      ...scene().layers.flatMap((layer) => [layer, ...layer.shaders]),
+      ...scene().shaders,
+      ...scene().modulators,
+    ].map((thing) => thing.name);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  test("undo Add* leaves the number of a file without one missing", () => {
+    delete (scene() as Partial<SceneState>).counter;
+    const before = savedScene();
+    executeCommand(new AddModulatorCommand("lfo"));
+    undoCommand();
+    expect(savedScene()).toEqual(before);
+    redoCommand();
+    expect(scene().counter).toBe(1);
+  });
+
+  test("undo LoadFileCommand takes the file out of the scene", () => {
     const before = savedScene();
     executeCommand(
       new LoadFileCommand("editorScene", 2, "data:image/png;base64,AAAA"),
     );
+    const after = savedScene();
+    undoCommand();
+    expect(savedScene()).toEqual(before);
+    redoCommand();
+    expect(savedScene()).toEqual(after);
+  });
+
+  test("undo LoadFileCommand keeps a file that another layer uses", () => {
+    const load = (id: number) =>
+      new LoadFileCommand("editorScene", id, "data:image/png;base64,AAAA");
+    executeCommand(load(2));
+    const before = savedScene();
+    executeCommand(load(3));
+    undoCommand();
+    expect(savedScene()).toEqual(before);
+    expect(Object.keys(scene().assets)).toHaveLength(1);
+  });
+
+  test("undo LoadFileCommand keeps a file that undoing a removal needs", () => {
+    const load = (id: number) =>
+      new LoadFileCommand("editorScene", id, "data:image/png;base64,AAAA");
+    executeCommand(load(2));
+    const before = savedScene();
+    executeCommand(new RemoveLayerCommand(scene().layers[1]));
+    executeCommand(load(3));
+    undoCommand();
+    undoCommand();
+    expect(savedScene()).toEqual(before);
+  });
+
+  test("undo LoadFileCommand keeps the picture if there was nothing to load", () => {
+    executeCommand(
+      new LoadFileCommand("editorScene", 2, "data:image/png;base64,AAAA"),
+    );
+    const before = savedScene();
+    executeCommand(new LoadFileCommand("editorScene", 2, "https://a.b/c.png"));
     undoCommand();
     expect(savedScene()).toEqual(before);
   });

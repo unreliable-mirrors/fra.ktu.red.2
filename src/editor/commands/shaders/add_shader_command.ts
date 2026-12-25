@@ -33,6 +33,7 @@ import {
 } from "fra.ktu.red-component";
 import { ICommand } from "../icommand";
 import { touchThingsById } from "../../helpers/active_helper";
+import { NameNumber } from "../../helpers/name_number";
 
 export class AddShaderCommand implements ICommand {
   historyLabel = "AddShaderCommand";
@@ -41,6 +42,7 @@ export class AddShaderCommand implements ICommand {
   shaderType: string;
   destinationLayerId?: number;
   createdShaderState?: ShaderLayerState;
+  nameNumber = new NameNumber();
   constructor(shaderType: string, destinationLayerId?: number) {
     this.shaderType = shaderType;
     this.destinationLayerId = destinationLayerId;
@@ -48,6 +50,7 @@ export class AddShaderCommand implements ICommand {
   execute(): void {
     let shaderState: ShaderLayerState;
     if (!this.createdShaderState) {
+      this.nameNumber.taking();
       switch (this.shaderType) {
         case "bichromatic_split":
           shaderState = BichromaticSplitShader.getDefaultState("editorScene");
@@ -137,9 +140,11 @@ export class AddShaderCommand implements ICommand {
         default:
           shaderState = PixelateShader.getDefaultState("editorScene");
       }
+      this.nameNumber.taken();
       this.createdShaderState = shaderState;
     } else {
       shaderState = this.createdShaderState;
+      this.nameNumber.takeAgain();
     }
 
     this.id = shaderState.id;
@@ -168,6 +173,7 @@ export class AddShaderCommand implements ICommand {
     }
   }
   revert(): void {
+    this.nameNumber.giveBack();
     if (this.destinationLayerId !== undefined) {
       const layer = (
         DataStore.getInstance().getStore(

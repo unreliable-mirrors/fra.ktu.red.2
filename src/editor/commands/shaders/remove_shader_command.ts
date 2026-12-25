@@ -30,13 +30,13 @@ export class RemoveShaderCommand implements ICommand {
       if (index !== -1) {
         this.position = index;
         shaders.splice(index, 1);
+        this.oldThingId = DataStore.getInstance().getStore("activeThingId");
 
         if (shaders.length > 0) {
           let nPosition = this.position;
           if (nPosition >= shaders.length) {
             nPosition = shaders.length - 1;
           }
-          this.oldThingId = DataStore.getInstance().getStore("activeThingId");
           if (this.oldThingId === this.state.id) {
             DataStore.getInstance().setStore(
               "activeThingId",
@@ -75,11 +75,7 @@ export class RemoveShaderCommand implements ICommand {
     }
     if (shaders && Array.isArray(shaders)) {
       shaders.splice(this.position, 0, this.state);
-      if (this.oldThingId === this.state.id) {
-        DataStore.getInstance().setStore("activeThingId", this.state.id);
-      } else {
-        touchThingsById(this.oldThingId);
-      }
+      DataStore.getInstance().setStore("activeThingId", this.oldThingId);
       if (this.destinationLayerId !== undefined) {
         DataStore.getInstance().touch(
           "editorScene.layers.!" + this.destinationLayerId,
@@ -87,6 +83,7 @@ export class RemoveShaderCommand implements ICommand {
       } else {
         DataStore.getInstance().touch("editorScene.shaders");
       }
+      touchThingsById(this.oldThingId);
     }
   }
 }
