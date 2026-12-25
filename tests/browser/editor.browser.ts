@@ -69,11 +69,61 @@ describe("saved files", () => {
 
       const saved = await editor.save();
       expect(saved.name).toBe(`${scene.name}.red`);
-      expect(saved.scene).toEqual(scene);
+      // An old file gets the fields that were added since, and nothing else.
+      if (name.startsWith("old_")) expect(saved.scene).toMatchObject(scene);
+      else expect(saved.scene).toEqual(scene);
       await editor.openFile(saved.text);
-      expect((await editor.save()).scene).toEqual(scene);
+      expect((await editor.save()).scene).toEqual(saved.scene);
     });
   }
+
+  inEditor("the pictures of an old file show", async (editor) => {
+    const old = await show(editor, parse("old_picture"));
+    await editor.load();
+    expect(old.differs(await show(editor, parse("picture")))).toBe(0);
+  });
+
+  inEditor("Posterize in an old file looks as before", async (editor) => {
+    const scene = parse("old_posterize");
+    const old = await show(editor, scene);
+    scene.layers[1].shaders[0].threshold = 0.5;
+    await editor.load();
+    expect(old.differs(await show(editor, scene))).toBeLessThan(SAME);
+  });
+
+  inEditor("opening the same file again shows it without the edits, and it can be edited", async (editor) => {
+    const scene = parse("picture");
+    const move = async () => {
+      await editor.page.click("layer-item .title");
+      await editor.set("layers-panel", "panX", "0.9");
+      await editor.frames();
+      return editor.preview();
+    };
+    const original = await show(editor, scene);
+    const moved = await move();
+    expect(moved.differs(original)).toBeGreaterThan(0.1);
+    const again = await show(editor, scene);
+    expect(again.differs(original)).toBe(0);
+    expect((await editor.save()).scene).toEqual(scene);
+    expect((await move()).differs(moved)).toBe(0);
+  });
+
+  inEditor("a file keeps its assignments over a scene with a modulator of the same name", async (editor) => {
+    const scene = (id: number, valueA: number) => {
+      const scene = parse("modulator_ring");
+      const [ring] = scene.modulators;
+      Object.assign(ring, { id, valueA, signaledFields: {} });
+      scene.layers.at(-1).signaledFields = { panX: `modulator.${ring.name}` };
+      return scene;
+    };
+    const opened = scene(2, 0.9);
+    const alone = await show(editor, opened);
+    await editor.load();
+    await show(editor, scene(1, 0.2));
+    const over = await show(editor, opened);
+    expect((await editor.save()).scene).toEqual(opened);
+    expect(over.differs(alone)).toBe(0);
+  });
 });
 
 /** Opens a file and waits until it is drawn, at time 0. */
@@ -446,38 +496,6 @@ describe("the settings of a new modulator (#58)", () => {
 });
 
 describe("other bugs", () => {
-  // The library places a layer by `rotation`, which files from before 9 August 2026 lack.
-  knownBug("the pictures of an old file don't show", { should: "as before", does: "black" }, async (editor) => {
-    const old = await show(editor, parse("old_picture"));
-    await editor.load();
-    const now = await show(editor, parse("picture"));
-    if (old.differs(now) === 0) return "as before";
-    return old.colours() === 1 && old.at(0, 0).join() === "0,0,0,255" ? "black" : "something else";
-  });
-
-  // The library rounded at 0.5 before it had `threshold`, and takes a missing one as something else.
-  knownBug("Posterize in an old file looks different", { should: "as before", does: "different" }, async (editor) => {
-    const scene = parse("old_posterize");
-    const old = await show(editor, scene);
-    scene.layers[1].shaders[0].threshold = 0.5;
-    await editor.load();
-    return old.differs(await show(editor, scene)) < SAME ? "as before" : "different";
-  });
-
-  // The library keeps what it drew for a layer with the same id, together with the layer's old settings.
-  knownBug("opening the same file again shows the edits that it doesn't have", { should: 0.5, does: 0.9 }, async (editor) => {
-    const scene = parse("picture");
-    const original = await show(editor, scene);
-    await editor.page.click("layer-item .title");
-    await editor.set("layers-panel", "panX", "0.9");
-    await editor.frames();
-    const moved = await editor.preview();
-    expect(moved.differs(original)).toBeGreaterThan(0.1);
-    const again = await show(editor, scene);
-    expect((await editor.save()).scene).toEqual(scene);
-    return again.differs(original) === 0 ? 0.5 : again.differs(moved) === 0 ? 0.9 : NaN;
-  });
-
   // The preview is not cleared between frames, so what is half transparent adds up until it is opaque. The export starts empty.
   knownBug("Luma Key on the whole scene looks different in the export", { should: "same", does: "different" }, async (editor) => {
     const preview = await show(editor, parse("shader_luma_key"));
