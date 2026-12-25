@@ -100,7 +100,7 @@ describe("what is saved", () => {
   });
 
   // Otherwise what was undone is back after closing the tab.
-  test.failing("undo saves the scene", async () => {
+  test("undo saves the scene", async () => {
     setPanX(0.1);
     await flushAutosave();
     undoCommand();
@@ -108,7 +108,7 @@ describe("what is saved", () => {
   });
 
   // Otherwise what was redone is gone after closing the tab.
-  test.failing("redo saves the scene", async () => {
+  test("redo saves the scene", async () => {
     setPanX(0.1);
     undoCommand();
     await flushAutosave();
@@ -124,6 +124,8 @@ describe("what is saved", () => {
   });
 
   test("a save without an edit does nothing", async () => {
+    undoCommand();
+    redoCommand();
     await flushAutosave();
     expect((await stored()).sessions).toEqual([]);
   });
@@ -211,7 +213,6 @@ describe("media", () => {
     loadFile("AAAA");
     await flushAutosave();
     undoCommand();
-    setPanX(0.1);
     await flushAutosave();
     expect((await stored()).media).toEqual({});
   });

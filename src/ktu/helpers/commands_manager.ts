@@ -115,6 +115,7 @@ export function executeCommand(command: ICommand) {
 export function undoCommand(untilCommand?: ICommand) {
   let command = getCommandsQueue().pop();
   if (command) {
+    scheduleAutosave();
     command.revert();
     getRedoQueue().push(command!);
   }
@@ -137,6 +138,7 @@ export function undoCommand(untilCommand?: ICommand) {
 export function redoCommand(untilCommand?: ICommand) {
   let command = getRedoQueue().pop();
   if (command) {
+    scheduleAutosave();
     console.log("Redoing command:", command, "until:", untilCommand);
     command.execute();
     getCommandsQueue().push(command!);
