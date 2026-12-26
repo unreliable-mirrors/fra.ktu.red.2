@@ -31,6 +31,7 @@ import { PALETTE_RECOLOUR_SHADER_SETTINGS } from "./shaders/palette_recolour_sha
 import { PIXELATE_SHADER_SETTINGS } from "./shaders/pixelate_shader_settings";
 import { POSTERIZE_SHADER_SETTINGS } from "./shaders/posterize_shader_settings";
 import { PRIMARY_DITHERING_SHADER_SETTINGS } from "./shaders/primary_dithering_shader_settings";
+import { RAINBOW_HALO_SHADER_SETTINGS } from "./shaders/rainbow_halo_shader_settings";
 import { RECOLOUR_SHADER_SETTINGS } from "./shaders/recolour_shader_settings";
 import { SCRAMBLE_SHADER_SETTINGS } from "./shaders/scramble_shader_settings";
 import { VLINES_SHADER_SETTINGS } from "./shaders/vlines_shader_settings";
@@ -77,6 +78,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   negative: NEGATIVE_SHADER_SETTINGS,
   outer_stroke: OUTER_STROKE_SHADER_SETTINGS,
   crosses: CROSSES_SHADER_SETTINGS,
+  rainbow_halo: RAINBOW_HALO_SHADER_SETTINGS,
   recolour: RECOLOUR_SHADER_SETTINGS,
   palette_recolour: PALETTE_RECOLOUR_SHADER_SETTINGS,
   hnoise: HNOISE_SHADER_SETTINGS,

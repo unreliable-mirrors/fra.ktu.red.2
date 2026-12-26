@@ -26,6 +26,7 @@ import {
   PosterizeShader,
   PixelateShader,
   PrimaryDitheringShader,
+  RainbowHaloShader,
   PaletteRecolourShader,
   RecolourShader,
   ScrambleShader,
@@ -125,6 +126,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "crosses":
           shaderState = CrossesShader.getDefaultState("editorScene");
+          break;
+        case "rainbow_halo":
+          shaderState = RainbowHaloShader.getDefaultState("editorScene");
           break;
         case "recolour":
           shaderState = RecolourShader.getDefaultState("editorScene");
