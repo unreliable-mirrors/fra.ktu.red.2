@@ -91,6 +91,7 @@ beforeEach(async () => {
   startAutosaveSession();
   await flushAutosave();
   await result(indexedDB.deleteDatabase(DATABASE));
+  window.localStorage.clear();
   store.setStore("autosave", undefined);
 });
 
@@ -180,6 +181,133 @@ describe("gathering", () => {
     window.dispatchEvent(new Event("pagehide"));
     await flushed;
     expect((await stored()).scenes[0]).toEqual(savedScene());
+  });
+});
+
+describe("a page that goes away while the browser drops its saves", () => {
+  const leave = () => window.dispatchEvent(new Event("pagehide"));
+  const left = () => Object.keys(window.localStorage).filter((key) => key.startsWith("autosaveLeft:"));
+  /** Every save of a scene with this in it is undone by the browser. */
+  const drop = (text = "") => {
+    const put = IDBObjectStore.prototype.put;
+    spies.push(
+      spyOn(console, "warn").mockImplementation(() => {}),
+      spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+        this: IDBObjectStore,
+        ...args: Parameters<typeof put>
+      ) {
+        const request = put.apply(this, args);
+        if (this.name === "sessions" && args[0].scene.includes(text)) {
+          const { transaction } = this;
+          spies.push(spyOn(transaction, "commit").mockImplementation(() => transaction.abort()));
+        }
+        return request;
+      }),
+    );
+  };
+  /** The next page, which knows only what is in the browser. */
+  const nextPage = async () => {
+    await Bun.sleep(20);
+    spies.splice(0).forEach((spy) => spy.mockRestore());
+    await startAutosave();
+    return (await stored()).scenes[0];
+  };
+
+  test("keeps the first edit, with its picture", async () => {
+    drop();
+    loadFile("AAAA");
+    leave();
+    const expected = savedScene();
+    await Bun.sleep(20);
+    expect((await stored()).sessions).toEqual([]);
+    expect(await nextPage()).toEqual(expected);
+    expect(left()).toEqual([]);
+  });
+
+  test.each(["edit", "undo"])("keeps an %s after a pause, though the page is stopped without being told", async (last) => {
+    if (last === "undo") {
+      setPanX(0.1);
+      await flushAutosave();
+      undoCommand();
+    } else {
+      loadFile("AAAA");
+    }
+    // Nothing was sent to the database yet.
+    const before = (await stored()).sessions.length;
+    expect(before).toBe(last === "undo" ? 1 : 0);
+    expect(await nextPage()).toEqual(savedScene());
+  });
+
+  test("keeps an edit before the database is open", async () => {
+    spies.push(
+      spyOn(console, "warn").mockImplementation(() => {}),
+      spyOn(indexedDB, "open").mockImplementation(() => {
+        throw new DOMException("gone", "AbortError");
+      }),
+    );
+    setPanX(0.1);
+    leave();
+    expect(await nextPage()).toEqual(savedScene());
+  });
+
+  test("keeps an edit made while the one before was being saved, though that one ends well", async () => {
+    drop("latest");
+    loadFile("AAAA");
+    const flushed = flushAutosave();
+    executeCommand(new SetSceneFieldCommand("name", "latest"));
+    leave();
+    void flushed;
+    await Bun.sleep(20);
+    expect((await stored()).scenes[0]!.name).not.toBe("latest");
+    expect(await nextPage()).toEqual(savedScene());
+  });
+
+  test("keeps the scene before it, if a picture fits nowhere", async () => {
+    setPanX(0.1);
+    const good = await autosaved();
+    drop();
+    const storage = window.localStorage;
+    const small = {
+      getItem: (key: string) => storage.getItem(key),
+      setItem(key: string, value: string) {
+        if (value.includes("AAAA")) {
+          throw new DOMException("full", "QuotaExceededError");
+        }
+        storage.setItem(key, value);
+      },
+    };
+    const use = (value: unknown) => Object.defineProperty(window, "localStorage", { value, configurable: true });
+    use(small);
+    spies.push({ mockRestore: () => use(storage) });
+    loadFile("AAAA");
+    leave();
+    expect(Object.keys(storage).join()).toContain("autosaveLeft:");
+    expect(await nextPage()).toEqual(good!);
+    expect(left()).toEqual([]);
+  });
+
+  test("leaves nothing behind when it was only hidden", async () => {
+    setPanX(0.1);
+    leave();
+    expect(left()).toHaveLength(1);
+    await flushAutosave();
+    expect(left()).toEqual([]);
+  });
+
+  test("doesn't bring back what is older than the database", async () => {
+    drop();
+    setPanX(0.1);
+    leave();
+    const [key] = left();
+    const old = window.localStorage.getItem(key!)!;
+    await Bun.sleep(20);
+    spies.splice(0).forEach((spy) => spy.mockRestore());
+    setPanX(0.2);
+    await flushAutosave();
+    window.localStorage.setItem(key!, old);
+    window.localStorage.setItem("autosaveLeft:broken", "{");
+    expect(await nextPage()).toEqual(savedScene());
+    expect(left()).toEqual([]);
   });
 });
 

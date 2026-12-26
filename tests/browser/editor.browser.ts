@@ -373,6 +373,21 @@ describe("the autosave", () => {
     expect(media).toHaveLength(1);
   });
 
+  // Now and then it does so with the first save, or one after a pause, also when it is committed.
+  inEditor("the first edit survives a reload though the browser drops the save", async (editor) => {
+    await editor.page.evaluate(() => {
+      IDBTransaction.prototype.commit = function () {
+        this.abort();
+      };
+    });
+    await editor.pastePicture(48, 64);
+    await editor.setInfo("Name", "first");
+    const { scene } = await editor.save();
+    await editor.load();
+    await restore(editor, "first");
+    expect((await editor.save()).scene).toEqual(scene);
+  });
+
   inEditor("New File keeps the last session, also with a large picture", async (editor) => {
     await editor.pastePicture(1300, 1300, true);
     const { scene } = await editor.save();
@@ -643,8 +658,7 @@ describe("the emulator of a signal (#61)", () => {
     const { text, scene: saved } = await editor.save();
     expect(saved).toEqual({ ...scene, emulators: { knob: String(lfo.id) } } as Scene);
 
-    // A visit later. Leaving at once is what the tests of the autosave are for.
-    await isStored(editor, scene.name);
+    // A visit later.
     await editor.load();
     await editor.page.waitForSelector(".restore-session-row button");
     await editor.click("Restore Session");

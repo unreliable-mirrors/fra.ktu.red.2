@@ -1,11 +1,14 @@
 import { DataStore, SceneState } from "fra.ktu.red-component";
 import {
   findNewest,
+  forgetLeft,
+  leaveBehind,
   load,
   save,
   saveAtOnce,
   SessionInfo,
   Snapshot,
+  takeIn,
   takeSnapshot,
 } from "./autosave_store";
 import { bringOverFromLocalStorage } from "./autosave_from_local_storage";
@@ -82,15 +85,13 @@ const offeredIds = (): string[] => {
   return [...ids];
 };
 
-const snapshotOf = (of: Session): Snapshot => {
-  of.isDirty = false;
-  return takeSnapshot(
+const snapshotOf = (of: Session): Snapshot =>
+  takeSnapshot(
     of.id,
     Date.now(),
     DataStore.getInstance().getStore("editorScene") as SceneState,
     offeredIds().filter((id) => id !== of.id),
   );
-};
 
 /** Follows a save to its end. Never rejects. */
 const follow = (
@@ -102,6 +103,7 @@ const follow = (
     () => {
       of.savedAt = snapshot.savedAt;
       of.media = new Set(Object.keys(snapshot.assets));
+      forgetLeft(snapshot);
       setFailed(false);
     },
     (error) => {
@@ -122,6 +124,7 @@ const follow = (
 
 const start = (of: Session): Promise<void> => {
   const snapshot = snapshotOf(of);
+  of.isDirty = false;
   return follow(snapshot, of, save(snapshot, own));
 };
 
@@ -144,10 +147,23 @@ const onTimer = async () => {
 
 const settled = () => Promise.all([...saving.values()].map(({ done }) => done));
 
-/** After every edit, undo and redo. Returns at once: the scene is stored a moment later. */
+/**
+ * After every edit, undo and redo. Returns at once: the scene is stored a moment later. The first
+ * edit after a pause is left in localStorage already, as a slow page that is closed may be stopped
+ * without being told.
+ */
 export function scheduleAutosave(): void {
   session.isDirty = true;
-  timer ??= setTimeout(onTimer, status().failed ? RETRY_MS : GATHER_MS);
+  if (timer === null) {
+    timer = setTimeout(onTimer, status().failed ? RETRY_MS : GATHER_MS);
+    const edited = session;
+    // When the edit is done: an undo announces itself first.
+    queueMicrotask(() => {
+      if (session === edited && session.isDirty) {
+        leaveBehind(snapshotOf(session), session.media);
+      }
+    });
+  }
 }
 
 /** Stores now what is waiting, and resolves when nothing is on its way any more. */
@@ -211,6 +227,10 @@ const leaveOwn = () => {
 /** The page is hidden or closed, and may never run again. */
 const onLeaving = () => {
   stopTimer();
+  // Also what is committed: the browser may still drop it.
+  for (const [snapshot, { session: of }] of saving) {
+    leaveBehind(snapshot, of.media);
+  }
   const unsent = [...saving].filter(([snapshot]) => !snapshot.committed);
   for (const [snapshot, { session: of }] of unsent) {
     const stored = saveAtOnce(snapshot, of.media);
@@ -220,6 +240,8 @@ const onLeaving = () => {
   }
   if (session.isDirty) {
     const snapshot = snapshotOf(session);
+    session.isDirty = false;
+    leaveBehind(snapshot, session.media);
     void follow(
       snapshot,
       session,
@@ -247,6 +269,7 @@ export async function startAutosave(): Promise<void> {
   });
   own = [...takeOwn(), ...own];
   try {
+    await takeIn();
     await bringOverFromLocalStorage(own);
   } catch (error) {
     console.warn("The last session couldn't be moved:", error);
