@@ -1,4 +1,4 @@
-import { resetScene, scene, snapshot, store } from "./scene";
+import { resetScene, savedScene, scene, snapshot, store } from "./scene";
 import { exporting } from "./cases";
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
@@ -10,7 +10,10 @@ import {
   redoCommand,
   undoCommand,
 } from "../../src/ktu/helpers/commands_manager";
+import { getSignal } from "fra.ktu.red-component/dist/helpers/signals";
 import type { ICommand } from "../../src/editor/commands/icommand";
+import { RemoveSignalCommand } from "../../src/editor/commands/remove_signal_command";
+import { RemoveModulatorCommand } from "../../src/editor/commands/modulators/remove_modulator_command";
 import { AddSignalCommand } from "../../src/editor/commands/add_signal_command";
 import { AssignEmulatorCommand } from "../../src/editor/commands/assign_emulator_command";
 import { NewStateCommand } from "../../src/editor/commands/new_state_command";
@@ -265,7 +268,7 @@ describe("the emulators of a scene (#64)", () => {
       executeCommand(new AssignEmulatorCommand("a", "31"));
       expect(shown()).toBe("31");
 
-      const same = JSON.parse(JSON.stringify(scene()));
+      const { emulators: _none, ...same } = savedScene() as any;
       executeCommand(new NewStateCommand(next === "a new one" ? undefined : same));
       expect(emulator()).toBeUndefined();
       expect(shown()).toBe("");
@@ -285,5 +288,95 @@ describe("the emulators of a scene (#64)", () => {
     redoCommand();
     redoCommand();
     expect(emulator()).toBe("32");
+  });
+});
+
+describe("the emulators in a file (#71)", () => {
+  const field = () => (savedScene() as any).emulators;
+  /** What the signals follow while the scene is shown. */
+  const shown = () =>
+    Object.fromEntries(
+      Object.entries<any>(store.getStore("signals"))
+        .filter(([, signal]) => signal?.emulator)
+        .map(([name, signal]) => [name, signal.emulator]),
+    );
+  const open = (file: unknown) =>
+    executeCommand(new NewStateCommand(JSON.parse(JSON.stringify(file))));
+
+  test("are there again when it is opened, over any other scene", () => {
+    executeCommand(new AssignEmulatorCommand("a", "31"));
+    executeCommand(new AssignEmulatorCommand("c", "33"));
+    const file = savedScene();
+    expect(field()).toEqual({ a: "31", c: "33" });
+    executeCommand(new NewStateCommand());
+    expect(field()).toBeUndefined();
+    executeCommand(new AddSignalCommand("b"));
+    executeCommand(new AssignEmulatorCommand("b", "1"));
+    open(file);
+    expect(shown()).toEqual({ a: "31", c: "33" });
+    expect(savedScene()).toEqual(file);
+  });
+
+  test("a file without any has no field for them", () => {
+    const file = savedScene();
+    expect(file).not.toHaveProperty("emulators");
+    executeCommand(new AssignEmulatorCommand("a", "31"));
+    executeCommand(new AssignEmulatorCommand("a", null));
+    expect(savedScene()).toEqual(file);
+    open(file);
+    expect(shown()).toEqual({});
+    expect(savedScene()).toEqual(file);
+  });
+
+  test("count as none for a modulator or signal that the file lacks", () => {
+    open({ ...savedScene(), emulators: { a: 31, b: 99, gone: 31 } });
+    expect(shown()).toEqual({ a: 31 });
+    expect(field()).toEqual({ a: 31 });
+    const { modulators: _modulators, signals: _signals, ...old } = savedScene();
+    open(old);
+    expect(shown()).toEqual({});
+  });
+
+  test("have no real values with them, which still win", () => {
+    executeCommand(new AssignEmulatorCommand("a", "31"));
+    store.setStore("signals.a.value", 0.7);
+    expect(getSignal("editorScene", "signal.a")!.getValue()).toBe(0.7);
+    expect(JSON.stringify(savedScene())).not.toContain("0.7");
+    executeCommand(new RemoveSignalCommand("a"));
+    undoCommand();
+    expect(store.getStore("signals.a")).toEqual({ value: 0.7, emulator: "31" });
+  });
+
+  test("say the same as what is shown, through edits, undo and redo", () => {
+    const [lfo] = scene().modulators;
+    const commands = [
+      new AssignEmulatorCommand("a", "31"),
+      new AssignEmulatorCommand("b", "32"),
+      new AssignEmulatorCommand("a", "33"),
+      new AssignEmulatorCommand("a", "31"),
+      new RemoveSignalCommand("b"),
+      new AddSignalCommand("b"),
+      new AssignEmulatorCommand("b", "31"),
+      new RemoveModulatorCommand(lfo),
+      new AssignEmulatorCommand("c", "33"),
+    ];
+    const states = [snapshot()];
+    const check = () => expect(field() ?? {}).toEqual(shown());
+    for (const command of commands) {
+      executeCommand(command);
+      check();
+      states.push(snapshot());
+    }
+    expect(shown()).toEqual({ c: "33" });
+    for (let n = commands.length - 1; n >= 0; n--) {
+      undoCommand();
+      check();
+      expect(snapshot()).toEqual(states[n]);
+    }
+    for (let n = 1; n <= commands.length; n++) {
+      redoCommand();
+      check();
+      expect(snapshot()).toEqual(states[n]);
+    }
   });
 });

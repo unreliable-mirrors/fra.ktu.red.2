@@ -620,6 +620,45 @@ describe("the emulator of a signal (#61)", () => {
     await editor.page.waitForSelector(menu);
     expect(await shown()).toBe("No Emulator");
   });
+
+  inEditor("it is in the file and in the restored session (#71)", async (editor) => {
+    const scene: Scene = { ...parse("modulator_lfo"), signals: ["knob", "idle"] };
+    const lfo = scene.modulators[0];
+    scene.layers.at(-1).signaledFields = { panX: "signal.knob" };
+    const shown = () =>
+      editor.page.$$eval("bind-emulator-button select", (menus) =>
+        menus.map((menu) => (menu as HTMLSelectElement).selectedOptions[0]!.textContent),
+      );
+    const moves = async () => {
+      await editor.stopPlayback();
+      const start = await editor.preview();
+      for (let i = 0; i < 5; i++) await editor.page.click("#skip-next");
+      await editor.frames();
+      return (await editor.preview()).differs(start) > 0.1;
+    };
+    await show(editor, scene);
+    expect(await moves()).toBe(false);
+    await editor.page.select("bind-emulator-button select", String(lfo.id));
+    expect(await shown()).toEqual([lfo.name, "No Emulator"]);
+    const { text, scene: saved } = await editor.save();
+    expect(saved).toEqual({ ...scene, emulators: { knob: String(lfo.id) } } as Scene);
+
+    // A visit later.
+    await editor.load();
+    await editor.page.waitForSelector(".restore-session-row button");
+    await editor.click("Restore Session");
+    await editor.page.waitForSelector("bind-emulator-button");
+    expect(await shown()).toEqual([lfo.name, "No Emulator"]);
+    await editor.picturesDrawn(scene);
+    expect(await moves()).toBe(true);
+    expect((await editor.save()).scene).toEqual(saved);
+
+    await editor.newFile();
+    await editor.openFile(text);
+    await editor.picturesDrawn(scene);
+    expect(await shown()).toEqual([lfo.name, "No Emulator"]);
+    expect(await moves()).toBe(true);
+  });
 });
 
 /** A scene with a camera, as in a file. */

@@ -273,6 +273,15 @@ export const undoable: Record<string, Case[]> = {
       arrange: assignFirstModulator,
       command: () => new RemoveModulatorCommand(scene().modulators[0]),
     },
+    {
+      name: "that emulates two of three signals",
+      arrange: () => {
+        executeCommand(new AssignEmulatorCommand("a", "31"));
+        executeCommand(new AssignEmulatorCommand("b", "32"));
+        executeCommand(new AssignEmulatorCommand("c", "31"));
+      },
+      command: () => new RemoveModulatorCommand(scene().modulators[0]),
+    },
   ],
   SetModulatorFieldCommand: [
     {
@@ -318,11 +327,21 @@ export const undoable: Record<string, Case[]> = {
       },
       command: () => new AddSignalCommand("a"),
     },
+    {
+      name: "named as one that is there and has an emulator",
+      arrange: () => executeCommand(new AssignEmulatorCommand("a", "31")),
+      command: () => new AddSignalCommand("a"),
+    },
   ],
   RemoveSignalCommand: [
     { name: "at the end", command: () => new RemoveSignalCommand("c") },
     {
       name: "in the middle",
+      command: () => new RemoveSignalCommand("b"),
+    },
+    {
+      name: "with an emulator",
+      arrange: () => executeCommand(new AssignEmulatorCommand("b", "31")),
       command: () => new RemoveSignalCommand("b"),
     },
   ],
@@ -335,6 +354,11 @@ export const undoable: Record<string, Case[]> = {
       name: "instead of another",
       arrange: () => executeCommand(new AssignEmulatorCommand("a", "31")),
       command: () => new AssignEmulatorCommand("a", "32"),
+    },
+    {
+      name: "taken off",
+      arrange: () => executeCommand(new AssignEmulatorCommand("a", "31")),
+      command: () => new AssignEmulatorCommand("a", null),
     },
   ],
 

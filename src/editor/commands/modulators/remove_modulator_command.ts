@@ -2,6 +2,7 @@ import { DataStore, ModulatorState } from "fra.ktu.red-component";
 import { ICommand } from "../icommand";
 import { touchThingsById } from "../../helpers/active_helper";
 import { SignalAssignments } from "../../helpers/signal_assignments";
+import { setEmulator, signalsEmulatedBy } from "../../helpers/emulators";
 
 export class RemoveModulatorCommand implements ICommand {
   historyLabel = "RemoveModulatorCommand";
@@ -9,6 +10,7 @@ export class RemoveModulatorCommand implements ICommand {
   oldThingId!: number;
   position!: number;
   assignments = new SignalAssignments();
+  emulatedSignals: ReturnType<typeof signalsEmulatedBy> = [];
   constructor(state: ModulatorState) {
     this.state = state;
   }
@@ -21,6 +23,10 @@ export class RemoveModulatorCommand implements ICommand {
     );
     modulators.splice(this.position, 1);
     this.assignments.take(this.state.name);
+    this.emulatedSignals = signalsEmulatedBy(this.state.id);
+    for (const [signalName] of this.emulatedSignals) {
+      setEmulator(signalName, null);
+    }
     this.oldThingId = DataStore.getInstance().getStore("activeThingId");
 
     if (modulators.length > 0) {
@@ -49,6 +55,9 @@ export class RemoveModulatorCommand implements ICommand {
     );
     modulators.splice(this.position, 0, this.state);
     this.assignments.putBack();
+    for (const [signalName, emulator] of this.emulatedSignals) {
+      setEmulator(signalName, emulator);
+    }
     DataStore.getInstance().setStore("activeThingId", this.oldThingId);
     DataStore.getInstance().touch("editorScene.modulators");
     this.assignments.touch();

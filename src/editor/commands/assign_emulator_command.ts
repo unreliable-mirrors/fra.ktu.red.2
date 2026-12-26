@@ -1,31 +1,23 @@
-import { DataStore } from "fra.ktu.red-component";
 import { ICommand } from "./icommand";
+import { getEmulator, setEmulator } from "../helpers/emulators";
 
 export class AssignEmulatorCommand implements ICommand {
   historyLabel = "AssignEmulatorCommand";
   modulatorId: string | null;
-  oldModulatorId?: string | null;
-  signalName: string | null;
+  oldModulatorId: ReturnType<typeof getEmulator>;
+  signalName: string;
 
-  constructor(signalName: string | null, modulatorId: string | null) {
+  constructor(signalName: string, modulatorId: string | null) {
     this.signalName = signalName;
     this.modulatorId = modulatorId;
   }
 
   execute() {
-    this.oldModulatorId = DataStore.getInstance().getStore(
-      "signals." + this.signalName + ".emulator",
-    );
-    DataStore.getInstance().setStore(
-      "signals." + this.signalName + ".emulator",
-      this.modulatorId,
-    );
+    this.oldModulatorId = getEmulator(this.signalName);
+    setEmulator(this.signalName, this.modulatorId);
   }
 
   revert() {
-    DataStore.getInstance().setStore(
-      "signals." + this.signalName + ".emulator",
-      this.oldModulatorId,
-    );
+    setEmulator(this.signalName, this.oldModulatorId);
   }
 }

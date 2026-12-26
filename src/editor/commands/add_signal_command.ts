@@ -1,11 +1,13 @@
 import { DataStore, SceneState } from "fra.ktu.red-component";
 import { ICommand } from "./icommand";
+import { getEmulator, setEmulator } from "../helpers/emulators";
 
 export class AddSignalCommand implements ICommand {
   historyLabel = "AddSignalCommand";
   signalName: string;
-  /** A removed signal of the same name leaves its emulator behind, for its own undo. */
+  /** What there was for this name: a signal that was removed, or one that the scene still has. */
   oldSignal: unknown;
+  oldEmulator: ReturnType<typeof getEmulator>;
 
   constructor(signalName: string) {
     this.signalName = signalName;
@@ -19,6 +21,10 @@ export class AddSignalCommand implements ICommand {
       this.oldSignal = DataStore.getInstance().getStore(
         "signals." + this.signalName,
       );
+      this.oldEmulator = getEmulator(this.signalName);
+      if (this.oldEmulator) {
+        setEmulator(this.signalName, null);
+      }
       DataStore.getInstance().setStore("signals." + this.signalName, {});
     }
   }
@@ -34,6 +40,9 @@ export class AddSignalCommand implements ICommand {
           "signals." + this.signalName,
           this.oldSignal,
         );
+        if (this.oldEmulator) {
+          setEmulator(this.signalName, this.oldEmulator);
+        }
       }
     }
   }

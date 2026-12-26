@@ -8,6 +8,7 @@ import { clearCommands, clearRedo } from "../../ktu/helpers/commands_manager";
 import { SceneState } from "fra.ktu.red-component";
 import { startAutosaveSession } from "../helpers/autosave";
 import { touchThingsById } from "../helpers/active_helper";
+import { showEmulatorsOf } from "../helpers/emulators";
 
 export class NewStateCommand implements ICommand {
   historyLabel = "NewStateCommand";
@@ -36,13 +37,10 @@ export class NewStateCommand implements ICommand {
     const activeThingId = DataStore.getInstance().getStore("activeThingId");
     DataStore.getInstance().setStore("activeThingId", null);
     touchThingsById(activeThingId);
-    // The emulators of the signals aren't part of a scene, and would stay for signals of the same
-    // name. They go first, so that nothing is drawn with those of the old scene.
-    DataStore.getInstance().setStore("signals", {});
-    DataStore.getInstance().setStore(
-      "editorScene",
-      this.payload ? this.payload : state,
-    );
+    const scene = this.payload ?? state;
+    // First, so that nothing of the new scene is drawn with the emulators of the old one.
+    showEmulatorsOf(scene);
+    DataStore.getInstance().setStore("editorScene", scene);
   }
   revert(): void {}
 }
