@@ -34,9 +34,9 @@ const SAME = 0.005;
 
 /**
  * What these put over the whole scene shows differently in the preview: see the known bugs at the end.
- * For the masks it depends on which picture loads first.
+ * It depends on which picture loads first.
  */
-const PREVIEW_DIFFERS = ["shader_luma_key", "shader_mask_from", "shader_mask_to"];
+const PREVIEW_DIFFERS = ["shader_mask_from", "shader_mask_to"];
 
 describe("saved files", () => {
   test("there is one for each shader and modulator of the library", () => {
@@ -755,7 +755,10 @@ describe("the camera of a layer (#27)", () => {
 describe("other bugs", () => {
   // The preview is not cleared between frames, so what is half transparent adds up until it is opaque. The export starts empty.
   knownBug("Luma Key on the whole scene looks different in the export", { should: "same", does: "different" }, async (editor) => {
-    const preview = await show(editor, parse("shader_luma_key"));
+    const scene = parse("shader_luma_key");
+    // What the layer's own key leaves is too dark for the one on the scene to change.
+    scene.layers[1].shaders = [];
+    const preview = await show(editor, scene);
     return preview.differs(await editor.exportFrame()) < SAME ? "same" : "different";
   });
 
