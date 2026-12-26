@@ -40,6 +40,8 @@ export interface ISetting {
   field: string;
   type: string;
   values?: string[];
+  /** The lowest value of an integer, if it isn't 0. */
+  min?: number;
   onchange: (
     id: number,
     value: string | boolean | number,

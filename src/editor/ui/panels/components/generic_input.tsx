@@ -195,7 +195,7 @@ class GenericInput extends KTUComponent {
               <input
                 type="number"
                 step="1"
-                min="0"
+                min={String(this.setting.min ?? 0)}
                 value={(state as any)[this.setting.field]}
                 oninput={(e: Event) => {
                   this.setting.onchange?.(

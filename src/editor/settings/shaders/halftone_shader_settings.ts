@@ -21,6 +21,7 @@ export const HALFTONE_SHADER_SETTINGS: ISetting[] = [
   {
     field: "angle",
     type: "integer",
+    min: -180,
     onchange: (id: number, value: string | number | boolean, owner: string) => {
       executeCommand(
         new SetShaderFieldCommand(
