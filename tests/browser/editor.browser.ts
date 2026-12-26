@@ -314,6 +314,28 @@ describe("New File and Open File over a scene with something in it (#24)", () =>
   }
 });
 
+/** What is in the database: the names of the sessions, and the sizes of the media. */
+const stored = (editor: Editor) =>
+  editor.page.evaluate(async () => {
+    const result = <T>(request: IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    const db = await result(indexedDB.open("fraktured-autosave"));
+    const all = (store: string) => result(db.transaction(store).objectStore(store).getAll());
+    const names = (await all("sessions")).map(({ scene }) => JSON.parse(scene).name as string);
+    const media = (await all("media")).map((content: string) => content.length);
+    db.close();
+    return { names: names.sort(), media };
+  });
+
+/** Waits until the first session of a visitor is stored. */
+const isStored = async (editor: Editor, name: string) => {
+  await editor.page.waitForFunction(async () => (await indexedDB.databases()).length > 0);
+  while (!(await stored(editor)).names.includes(name)) await Bun.sleep(50);
+};
+
 describe("the autosave", () => {
   const restore = async (editor: Editor, name: string) => {
     // With two tabs: one that isn't shown can't be clicked.
@@ -329,28 +351,6 @@ describe("the autosave", () => {
       {},
       name,
     );
-  };
-
-  /** What is in the database: the names of the sessions, and the sizes of the media. */
-  const stored = (editor: Editor) =>
-    editor.page.evaluate(async () => {
-      const result = <T>(request: IDBRequest<T>) =>
-        new Promise<T>((resolve, reject) => {
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
-        });
-      const db = await result(indexedDB.open("fraktured-autosave"));
-      const all = (store: string) => result(db.transaction(store).objectStore(store).getAll());
-      const names = (await all("sessions")).map(({ scene }) => JSON.parse(scene).name as string);
-      const media = (await all("media")).map((content: string) => content.length);
-      db.close();
-      return { names: names.sort(), media };
-    });
-
-  /** Waits until the first session of a visitor is stored. */
-  const isStored = async (editor: Editor, name: string) => {
-    await editor.page.waitForFunction(async () => (await indexedDB.databases()).length > 0);
-    while (!(await stored(editor)).names.includes(name)) await Bun.sleep(50);
   };
 
   // More than the 5 MB of localStorage, where the autosave was before.
@@ -643,7 +643,8 @@ describe("the emulator of a signal (#61)", () => {
     const { text, scene: saved } = await editor.save();
     expect(saved).toEqual({ ...scene, emulators: { knob: String(lfo.id) } } as Scene);
 
-    // A visit later.
+    // A visit later. Leaving at once is what the tests of the autosave are for.
+    await isStored(editor, scene.name);
     await editor.load();
     await editor.page.waitForSelector(".restore-session-row button");
     await editor.click("Restore Session");
