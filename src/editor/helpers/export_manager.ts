@@ -24,6 +24,9 @@ let activeExport: Promise<void> | null = null;
 /** How long a frame waits for a video that doesn't get to its place. */
 const VIDEO_PATIENCE_MS = 2000;
 const RECORDER_PATIENCE_MS = 10_000;
+/** For getting recorders ready before a video. */
+const WARM_UP_MS = 5000;
+const GOOD_LEAD_MS = 100;
 
 const getSceneExportContext = (
   sceneStateId: string,
@@ -181,9 +184,14 @@ const resolveVideoMimeType = (): { mimeType: string; extension: string } => {
   throw new Error("No supported MediaRecorder video format is available.");
 };
 
-const startRecorder = (
-  recorder: MediaRecorder,
-): { started: Promise<void>; stop: () => Promise<void> } => {
+/** Records from when the promise resolves, or fails. `leadMs` of what was shown before are in the recording too. */
+const startRecorder = async (
+  stream: MediaStream,
+  options: MediaRecorderOptions,
+): Promise<{ leadMs: number; stop: () => Promise<Blob> }> => {
+  const chunks: Blob[] = [];
+  const recorder = new MediaRecorder(stream, options);
+  recorder.ondataavailable = (event) => chunks.push(event.data);
   const failed = new Promise<never>((_, reject) => {
     recorder.onerror = (event) =>
       reject((event as ErrorEvent).error ?? new Error("MediaRecorder error"));
@@ -191,18 +199,20 @@ const startRecorder = (
   const stopped = new Promise<void>((resolve) => {
     recorder.onstop = () => resolve();
   });
-  // What is captured before this isn't recorded.
   const started = new Promise<void>((resolve) => {
     recorder.onstart = () => resolve();
     // A browser that never says so shouldn't keep the export waiting.
     setTimeout(resolve, RECORDER_PATIENCE_MS);
   });
+  const startedAt = performance.now();
   recorder.start();
+  await Promise.race([started, failed]);
   return {
-    started: Promise.race([started, failed]),
-    stop: () => {
+    leadMs: performance.now() - startedAt,
+    stop: async () => {
       if (recorder.state !== "inactive") recorder.stop();
-      return Promise.race([stopped, failed]);
+      await Promise.race([stopped, failed]);
+      return new Blob(chunks, { type: options.mimeType });
     },
   };
 };
@@ -222,39 +232,29 @@ const saveVideo = async (
   const stream = canvas.captureStream(FRAME_RATE);
   const { mimeType, extension } = resolveVideoMimeType();
   const videoBitsPerSecond = calcVideoBitrate(state.width, state.height);
-  const chunks: Blob[] = [];
   const options = { mimeType, videoBitsPerSecond };
 
+  let videoBlob: Blob;
   try {
     await addFrame(sceneStateId, recording, 0);
 
-    // The first recorder of a visit can take seconds until it records, the next ones hardly any time.
-    // What it needs would be in the video, as its first frame standing still.
-    const first = startRecorder(new MediaRecorder(stream, options));
-    await first.started;
-    await first.stop();
-
-    const recorder = new MediaRecorder(stream, options);
-    recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) {
-        chunks.push(event.data);
-        console.log(
-          `[export] ${sceneStateId} captured video chunk, size: ${event.data.size} bytes`,
-        );
-      }
-    };
-    const { started, stop } = startRecorder(recorder);
-    await started;
+    // The first recorders of a visit can take seconds to get ready, the next ones hardly any time. The video
+    // would have as much of its first frame standing still.
+    const readyBy = performance.now() + WARM_UP_MS;
+    let recorder = await startRecorder(stream, options);
+    while (recorder.leadMs > GOOD_LEAD_MS && performance.now() < readyBy) {
+      await recorder.stop();
+      recorder = await startRecorder(stream, options);
+    }
     const finished = recording.followScene();
     setPlaying(true);
     await finished;
     console.log(`[export] ${sceneStateId} video loop finished`);
-    await stop();
+    videoBlob = await recorder.stop();
   } finally {
     stream.getTracks().forEach((track) => track.stop());
   }
 
-  const videoBlob = new Blob(chunks, { type: mimeType });
   const url = URL.createObjectURL(videoBlob);
   try {
     downloadUrl(`${state.name}.${extension}`, url);
