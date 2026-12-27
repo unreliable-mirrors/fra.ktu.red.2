@@ -193,6 +193,26 @@ describe("working", () => {
     expect(onLayer.differs(await show(editor, scene))).toBeLessThan(SAME);
   });
 
+  inEditor("one button hides and shows all shaders of a layer (#28)", async (editor) => {
+    const scene = parse("shader_negative");
+    const layer = scene.layers[1];
+    layer.shaders.push({ ...layer.shaders[0], type: "pixelate", name: "pixelate", id: 9001, pixelSize: 40 });
+    const withShaders = await show(editor, scene);
+    await editor.page.click(`layer-item:nth-child(1) .title`);
+    const button = "toggle-layer-shaders-button span";
+    await editor.page.click(button);
+    await editor.frames();
+    const without = await editor.preview();
+    expect(without.differs(withShaders)).toBeGreaterThan(0.1);
+    expect((await editor.save()).scene.layers[1].shaders.map((shader: any) => shader.visible)).toEqual([false, false]);
+    await editor.page.click(button);
+    await editor.frames();
+    expect((await editor.preview()).differs(withShaders)).toBe(0);
+    await editor.click("Undo");
+    await editor.frames();
+    expect((await editor.preview()).differs(without)).toBe(0);
+  });
+
   // The picture arrives when its layer is gone.
   inEditor("New File while a picture is still loading", async (editor) => {
     const newFileAsSoonAsOpened = editor.page.evaluate(

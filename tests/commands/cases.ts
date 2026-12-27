@@ -13,6 +13,7 @@ import { MoveLayerUpCommand } from "../../src/editor/commands/layers/move_layer_
 import { RemoveLayerCommand } from "../../src/editor/commands/layers/remove_layer_command";
 import { SetLayerFieldCommand } from "../../src/editor/commands/layers/set_layer_field_command";
 import { ToggleLayerCommand } from "../../src/editor/commands/layers/toggle_layer_command";
+import { ToggleLayerShadersCommand } from "../../src/editor/commands/layers/toggle_layer_shaders_command";
 import { LoadFileCommand } from "../../src/editor/commands/load_file_command";
 import { AddModulatorCommand } from "../../src/editor/commands/modulators/add_modulator_command";
 import { AssignSignalCommand } from "../../src/editor/commands/modulators/assign_signal_command";
@@ -130,6 +131,19 @@ export const undoable: Record<string, Case[]> = {
       name: "a hidden one",
       arrange: () => (scene().layers[1].visible = false),
       command: () => new ToggleLayerCommand(2),
+    },
+  ],
+  ToggleLayerShadersCommand: [
+    { name: "all visible", command: () => new ToggleLayerShadersCommand(2) },
+    {
+      name: "one hidden",
+      arrange: () => (scene().layers[1].shaders[1].visible = false),
+      command: () => new ToggleLayerShadersCommand(2),
+    },
+    {
+      name: "all hidden",
+      arrange: () => scene().layers[1].shaders.forEach((shader) => (shader.visible = false)),
+      command: () => new ToggleLayerShadersCommand(2),
     },
   ],
   LoadFileCommand: [

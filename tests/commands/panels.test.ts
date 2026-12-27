@@ -1,11 +1,12 @@
-import { resetScene, store } from "./scene";
+import { resetScene, scene, store } from "./scene";
 import { AddLayerCommand } from "../../src/editor/commands/layers/add_layer_command";
 import { SetLayerFieldCommand } from "../../src/editor/commands/layers/set_layer_field_command";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { EventDispatcher } from "fra.ktu.red-component";
-import { executeCommand } from "../../src/ktu/helpers/commands_manager";
+import { executeCommand, undoCommand } from "../../src/ktu/helpers/commands_manager";
 import { AddShaderCommand } from "../../src/editor/commands/shaders/add_shader_command";
 import { ActivateThingCommand } from "../../src/editor/commands/activate_thing_command";
+import { ToggleShaderCommand } from "../../src/editor/commands/shaders/toggle_shader_command";
 import { NewStateCommand } from "../../src/editor/commands/new_state_command";
 import { EditorUIComponent } from "../../src/editor/ui/editor_ui";
 
@@ -98,6 +99,47 @@ describe("the menu of cameras (#27)", () => {
     await connect(camera(""));
     choose("b");
     expect(menu()).toEqual(["Default camera", "Chosen camera"]);
+  });
+});
+
+describe("the button for all shaders of a layer (#28)", () => {
+  let ui: Element;
+  beforeEach(() => {
+    resetScene();
+    ui = EditorUIComponent({});
+    document.body.appendChild(ui);
+  });
+  afterEach(() => ui.remove());
+
+  const button = () => ui.querySelector<HTMLElement>("layer-item .active toggle-layer-shaders-button span");
+  const visible = () => scene().layers[1].shaders.map((shader) => shader.visible);
+
+  test("hides them all, shows them all, and each is one undo", () => {
+    store.getStore("editorScene.layers.!2.shaders")[1].visible = false;
+    button()!.click();
+    expect(visible()).toEqual([false, false, false]);
+    expect(button()!.title).toBe("Show all shaders");
+    button()!.click();
+    expect(visible()).toEqual([true, true, true]);
+    undoCommand();
+    expect(visible()).toEqual([false, false, false]);
+    undoCommand();
+    expect(visible()).toEqual([true, false, true]);
+    expect(button()!.title).toBe("Hide all shaders");
+  });
+
+  test("follows shaders that are hidden one by one", () => {
+    for (const id of [21, 22, 23]) {
+      expect(button()!.title).toBe("Hide all shaders");
+      executeCommand(new ToggleShaderCommand("editorScene.layers.!2.shaders", id));
+    }
+    expect(button()!.title).toBe("Show all shaders");
+  });
+
+  test("isn't there without shaders", () => {
+    executeCommand(new ActivateThingCommand(3));
+    expect(ui.querySelector("layer-item .active")).not.toBeNull();
+    expect(button()).toBeNull();
   });
 });
 
