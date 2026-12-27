@@ -829,9 +829,12 @@ describe("trails (#59)", () => {
     [0, 16, 32].forEach((frame, i) => expect(Math.abs(pictures[i]!.at(...CENTRE)[0]! - levels[frame]!)).toBeLessThan(8));
 
     // It is recorded while it plays, and compressed. A busy computer leaves frames out, but never builds up faster.
-    const [start, end] = await editor.exportVideo(0, 60);
-    expect(start!.at(...CENTRE)[0]!).toBeWithin(5, levels[4]!);
-    expect(end!.at(...CENTRE)[0]!).toBeWithin(levels[16]!, levels[32]! + 6);
+    // The first recorder of a visit is slow, and the next ones could catch what was on the canvas before.
+    for (let i = 0; i < 3; i++) {
+      const [start, end] = await editor.exportVideo(0, 60);
+      expect(start!.at(...CENTRE)[0]!).toBeWithin(5, levels[4]!);
+      expect(end!.at(...CENTRE)[0]!).toBeWithin(levels[16]!, levels[32]! + 6);
+    }
 
     await editor.takeOverClock();
     for (const framesPerSecond of [15, 24, 30, 60, 75, 144]) {

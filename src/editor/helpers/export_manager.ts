@@ -229,15 +229,16 @@ const saveVideo = async (
     throw new Error("Canvas stream capture is not supported in this browser.");
   }
 
-  const stream = canvas.captureStream(FRAME_RATE);
   const { mimeType, extension } = resolveVideoMimeType();
   const videoBitsPerSecond = calcVideoBitrate(state.width, state.height);
   const options = { mimeType, videoBitsPerSecond };
 
+  // Before this the canvas shows something else, which would be the first frame of the video.
+  await addFrame(sceneStateId, recording, 0);
+  const stream = canvas.captureStream(FRAME_RATE);
+
   let videoBlob: Blob;
   try {
-    await addFrame(sceneStateId, recording, 0);
-
     // The first recorders of a visit can take seconds to get ready, the next ones hardly any time. The video
     // would have as much of its first frame standing still.
     const readyBy = performance.now() + WARM_UP_MS;
