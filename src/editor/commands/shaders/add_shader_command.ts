@@ -18,6 +18,7 @@ import {
   HSBBlurShader,
   HueOffsetShader,
   HuePosterizeShader,
+  KaleidoscopeShader,
   LightSplitShader,
   MaskFromShader,
   LumaKeyShader,
@@ -158,6 +159,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "rgblend":
           shaderState = RGBlendShader.getDefaultState("editorScene");
+          break;
+        case "kaleidoscope":
+          shaderState = KaleidoscopeShader.getDefaultState("editorScene");
           break;
         case "recolour":
           shaderState = RecolourShader.getDefaultState("editorScene");

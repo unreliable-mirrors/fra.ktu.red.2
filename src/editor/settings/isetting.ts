@@ -22,6 +22,7 @@ import { HNOISE_SHADER_SETTINGS } from "./shaders/hnoise_shader_settings";
 import { HSB_BLUR_SHADER_SETTINGS } from "./shaders/hsb_blur_shader_settings";
 import { HUE_OFFSET_SHADER_SETTINGS } from "./shaders/hue_offset_shader_settings";
 import { HUE_POSTERIZE_SHADER_SETTINGS } from "./shaders/hue_posterize_shader_settings";
+import { KALEIDOSCOPE_SHADER_SETTINGS } from "./shaders/kaleidoscope_shader_settings";
 import { LIGHT_SPLIT_SHADER_SETTINGS } from "./shaders/light_split_shader_settings";
 import { LUMA_KEY_SHADER_SETTINGS } from "./shaders/luma_key_shader_settings";
 import { MASK_FROM_SHADER_SETTINGS } from "./shaders/mask_from_shader_settings.ts";
@@ -96,6 +97,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   antialias: ANTIALIAS_SHADER_SETTINGS,
   movement_extraction: MOVEMENT_EXTRACTION_SHADER_SETTINGS,
   rgblend: RGBLEND_SHADER_SETTINGS,
+  kaleidoscope: KALEIDOSCOPE_SHADER_SETTINGS,
   recolour: RECOLOUR_SHADER_SETTINGS,
   dual_recolour: DUAL_RECOLOUR_SHADER_SETTINGS,
   palette_recolour: PALETTE_RECOLOUR_SHADER_SETTINGS,
