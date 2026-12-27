@@ -8,6 +8,7 @@ import {
   BnwShader,
   ChromaShader,
   CrossesShader,
+  DropShadowShader,
   DataStore,
   DisplayLayerState,
   HalftoneShader,
@@ -133,6 +134,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "moire":
           shaderState = MoireShader.getDefaultState("editorScene");
+          break;
+        case "drop_shadow":
+          shaderState = DropShadowShader.getDefaultState("editorScene");
           break;
         case "recolour":
           shaderState = RecolourShader.getDefaultState("editorScene");

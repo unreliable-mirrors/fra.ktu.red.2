@@ -14,6 +14,7 @@ import { BLUR_SHADER_SETTINGS } from "./shaders/blur_shader_settings";
 import { BNW_SHADER_SETTINGS } from "./shaders/bnw_shader_settings";
 import { CHROMA_SHADER_SETTINGS } from "./shaders/chroma_shader_settings";
 import { CROSSES_SHADER_SETTINGS } from "./shaders/crosses_shader_settings";
+import { DROP_SHADOW_SHADER_SETTINGS } from "./shaders/drop_shadow_shader_settings";
 import { HALFTONE_SHADER_SETTINGS } from "./shaders/halftone_shader_settings";
 import { HLINES_SHADER_SETTINGS } from "./shaders/hlines_shader_settings";
 import { HNOISE_SHADER_SETTINGS } from "./shaders/hnoise_shader_settings";
@@ -80,6 +81,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   scramble: SCRAMBLE_SHADER_SETTINGS,
   negative: NEGATIVE_SHADER_SETTINGS,
   outer_stroke: OUTER_STROKE_SHADER_SETTINGS,
+  drop_shadow: DROP_SHADOW_SHADER_SETTINGS,
   crosses: CROSSES_SHADER_SETTINGS,
   rainbow_halo: RAINBOW_HALO_SHADER_SETTINGS,
   moire: MOIRE_SHADER_SETTINGS,
