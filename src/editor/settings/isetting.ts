@@ -6,6 +6,7 @@ import { LFO_SETTINGS } from "./modulators/lfo_settings";
 import { RANDOM_SETTINGS } from "./modulators/random_settings";
 import { RING_SETTINGS } from "./modulators/ring_settings";
 import { ADJUSTMENT_SHADER_SETTINGS } from "./shaders/adjustment_shader_settings";
+import { ANTIALIAS_SHADER_SETTINGS } from "./shaders/antialias_shader_settings";
 import { BICHROMATIC_SPLIT_SHADER_SETTINGS } from "./shaders/bichromatic_split_shader_settings";
 import { ANAGLYPH_SHADER_SETTINGS } from "./shaders/anaglyph_shader_settings";
 import { BAYER_DITHERING_SHADER_SETTINGS } from "./shaders/bayer_dithering_shader_settings";
@@ -89,6 +90,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   moire: MOIRE_SHADER_SETTINGS,
   onion_skin: ONION_SKIN_SHADER_SETTINGS,
   strobe: STROBE_SHADER_SETTINGS,
+  antialias: ANTIALIAS_SHADER_SETTINGS,
   recolour: RECOLOUR_SHADER_SETTINGS,
   palette_recolour: PALETTE_RECOLOUR_SHADER_SETTINGS,
   hnoise: HNOISE_SHADER_SETTINGS,

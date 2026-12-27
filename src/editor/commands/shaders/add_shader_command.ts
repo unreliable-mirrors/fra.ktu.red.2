@@ -1,6 +1,7 @@
 import {
   AdjustmentShader,
   AnaglyphShader,
+  AntialiasShader,
   BichromaticSplitShader,
   BayerDitheringShader,
   BrightnessPosterizeShader,
@@ -145,6 +146,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "strobe":
           shaderState = StrobeShader.getDefaultState("editorScene");
+          break;
+        case "antialias":
+          shaderState = AntialiasShader.getDefaultState("editorScene");
           break;
         case "recolour":
           shaderState = RecolourShader.getDefaultState("editorScene");
