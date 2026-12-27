@@ -32,6 +32,7 @@ import { MONTECARLO_SHADER_SETTINGS } from "./shaders/montecarlo_shader_settings
 import { MOVEMENT_EXTRACTION_SHADER_SETTINGS } from "./shaders/movement_extraction_shader_settings";
 import { NEGATIVE_SHADER_SETTINGS } from "./shaders/negative_shader_settings";
 import { ONION_SKIN_SHADER_SETTINGS } from "./shaders/onion_skin_shader_settings";
+import { OUTER_GLOW_SHADER_SETTINGS } from "./shaders/outer_glow_shader_settings";
 import { OUTER_STROKE_SHADER_SETTINGS } from "./shaders/outer_stroke_shader_settings";
 import { PALETTE_RECOLOUR_SHADER_SETTINGS } from "./shaders/palette_recolour_shader_settings";
 import { PIXELATE_SHADER_SETTINGS } from "./shaders/pixelate_shader_settings";
@@ -89,6 +90,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   negative: NEGATIVE_SHADER_SETTINGS,
   outer_stroke: OUTER_STROKE_SHADER_SETTINGS,
   drop_shadow: DROP_SHADOW_SHADER_SETTINGS,
+  outer_glow: OUTER_GLOW_SHADER_SETTINGS,
   crosses: CROSSES_SHADER_SETTINGS,
   rainbow_halo: RAINBOW_HALO_SHADER_SETTINGS,
   moire: MOIRE_SHADER_SETTINGS,

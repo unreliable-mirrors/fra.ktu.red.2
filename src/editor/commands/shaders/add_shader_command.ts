@@ -28,6 +28,7 @@ import {
   MovementExtractionShader,
   NegativeShader,
   OnionSkinShader,
+  OuterGlowShader,
   OuterStrokeShader,
   PosterizeShader,
   PixelateShader,
@@ -162,6 +163,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "kaleidoscope":
           shaderState = KaleidoscopeShader.getDefaultState("editorScene");
+          break;
+        case "outer_glow":
+          shaderState = OuterGlowShader.getDefaultState("editorScene");
           break;
         case "recolour":
           shaderState = RecolourShader.getDefaultState("editorScene");
