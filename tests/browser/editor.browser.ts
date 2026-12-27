@@ -1094,3 +1094,120 @@ describe("trails (#59)", () => {
     for (const place of [LEFT, RIGHT]) expect(picture.at(...place)).toEqual([255, 0, 0, 255]);
   });
 });
+
+describe("trails under a background with alpha (#90)", () => {
+  type Place = readonly [number, number];
+  /** Where the white and the black half of the shape are, and where it never is. */
+  const PLACES: Place[] = [[40, 64], [56, 64], [48, 5]];
+  /** A shape, half white and half black, over a background that lets so much of what was there before through. */
+  async function fading(editor: Editor, color: string, alpha: number, settings: object = {}): Promise<Scene> {
+    const url = await editor.page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 40;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = "white";
+      context.fillRect(0, 0, 40, 40);
+      context.fillStyle = "black";
+      context.fillRect(20, 0, 20, 40);
+      return canvas.toDataURL();
+    });
+    const scene = parse("picture");
+    const [adjustment] = parse("shader_adjustment").layers[1].shaders;
+    const background = { ...scene.layers[0], color, shaders: [{ ...adjustment, alpha }] };
+    const shape = { ...scene.layers[1], scale: 0.5, imageHash: "plain", ...settings };
+    return { ...scene, layers: [background, shape], assets: { plain: url } };
+  }
+  const hideShape = async (editor: Editor) => {
+    // The upper layer is the first in the list.
+    await editor.page.click("layer-item .title");
+    await editor.set("layers-panel", "panX", "9");
+  };
+  const expectColour = (picture: Picture, places: Place[], colour: number[]) => {
+    for (const place of places) {
+      const off = picture.at(...place).slice(0, 3).map((value, i) => Math.abs(value - colour[i]!));
+      expect({ place, off, gone: Math.max(...off) <= 1 }).toMatchObject({ gone: true });
+    }
+  };
+  const COLOURS = { "#000000": [0, 0, 0], "#ffffff": [255, 255, 255], "#c04080": [192, 64, 128] };
+
+  // So many seconds take a white shape over black below half a level.
+  for (const [alpha, seconds] of [[0.01, 22], [0.02, 11], [0.05, 5], [0.2, 2]] as const) {
+    inEditor(`at ${alpha * 100} % nothing is left of a shape, and the background has its own colour`, async (editor) => {
+      for (const [index, [colour, wanted]] of Object.entries(COLOURS).entries()) {
+        if (index > 0) await editor.load();
+        await show(editor, await fading(editor, colour, alpha));
+        await editor.takeOverClock();
+        await editor.pass(100, 30);
+        const before = await editor.preview();
+        expect(PLACES.slice(0, 2).map((place) => before.at(...place))).toEqual([[255, 255, 255, 255], [0, 0, 0, 255]]);
+        await hideShape(editor);
+        // Each step by itself, as that is where a fade can get stuck.
+        for (let second = 0; second < seconds; second++) await editor.pass(1000, 30);
+        expectColour(await editor.preview(), PLACES, wanted);
+        expectColour(await editor.exportFrame(), PLACES, wanted);
+      }
+    });
+  }
+
+  inEditor("a slow computer fades as fast as others", async (editor) => {
+    await show(editor, await fading(editor, "#c04080", 0.02));
+    await editor.takeOverClock();
+    const seen: Picture[] = [];
+    for (const framesPerSecond of [30, 2]) {
+      await editor.click("Clear trails", "#file-info-panel");
+      await editor.pass(1, 1);
+      await editor.pass(1000, framesPerSecond);
+      seen.push(await editor.preview());
+    }
+    const [each, many] = seen.map((picture) => picture.at(...PLACES[2]!));
+    expect(each![0]).toBeWithin(60, 110);
+    each!.forEach((value, i) => expect(Math.abs(value - many![i]!)).toBeLessThanOrEqual(1));
+  });
+
+  inEditor("a sequence fades as the preview does, until nothing is left", async (editor) => {
+    const moving = { signaledFields: { panX: "scene.elapsedRatio" } };
+    await show(editor, { ...(await fading(editor, "#c04080", 0.2, moving)), duration: 2.5 });
+    const sequence = await editor.exportSequence();
+    const last = sequence.at(-1)!;
+    // The black half of the shape is there at first, and leaves within the first half.
+    expect(sequence[0]!.at(8, 64)).toEqual([0, 0, 0, 255]);
+    expectColour(last, [[8, 64]], [192, 64, 128]);
+    await editor.takeOverClock();
+    await editor.click("Clear trails", "#file-info-panel");
+    await editor.pass(1, 1);
+    await editor.page.click("#play-pause");
+    await editor.pass(2000, 60);
+    expect((await editor.preview()).differs(sequence[60]!)).toBe(0);
+  });
+
+  // The first can't do it, and the second says that it can.
+  for (const [card, prepare] of [
+    ["without floats", () => {
+      const original = WebGL2RenderingContext.prototype.getExtension as Function;
+      (WebGL2RenderingContext.prototype as any).getExtension = function (name: string) {
+        return name === "EXT_float_blend" ? null : original.call(this, name);
+      };
+    }],
+    ["that draws nothing into floats", () => {
+      const original = WebGL2RenderingContext.prototype.readPixels as Function;
+      (WebGL2RenderingContext.prototype as any).readPixels = function (...args: any[]) {
+        if (!(args[6] instanceof Float32Array)) original.apply(this, args);
+      };
+    }],
+  ] as const) {
+    inEditor(`a graphics card ${card} shows trails as before, with a ghost`, async (editor) => {
+      await editor.page.evaluateOnNewDocument(prepare);
+      await editor.load();
+      await show(editor, await fading(editor, "#000000", 0.05));
+      await editor.takeOverClock();
+      await editor.pass(100, 30);
+      const shape = await editor.preview();
+      expect(shape.at(...PLACES[0]!)).toEqual([255, 255, 255, 255]);
+      expect(shape.differs(await editor.exportFrame())).toBe(0);
+      await hideShape(editor);
+      for (let second = 0; second < 5; second++) await editor.pass(1000, 30);
+      // It fades, but stops early.
+      expect((await editor.preview()).at(...PLACES[0]!)[0]!).toBeWithin(5, 15);
+    });
+  }
+});

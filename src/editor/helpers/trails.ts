@@ -7,6 +7,7 @@ import {
   RenderTexture,
   Shader,
   Sprite,
+  type TEXTURE_FORMATS,
   Texture,
   type Ticker,
   UPDATE_PRIORITY,
@@ -22,6 +23,13 @@ const ROUNDING_MS = 0.01;
 const MOST_STEPS = FRAME_RATE;
 
 const TRANSPARENT = [0, 0, 0, 0] as [number, number, number, number];
+
+/** Of each pixel on the graphics card. */
+type Formats = { kept: TEXTURE_FORMATS; drawing: TEXTURE_FORMATS };
+/** With these a faint background fades a trail out until nothing of it is left (ADR 0008). */
+const PRECISE: Formats = { kept: "rgba32float", drawing: "rgba16float" };
+/** Every graphics card has this. A fade stops early in it, and leaves a ghost. */
+const COARSE: Formats = { kept: "rgba8unorm", drawing: "rgba8unorm" };
 
 /**
  * Both shaders take each pixel from the same place, and once. Sprites would do, but each costs as much time as a
@@ -40,28 +48,41 @@ void main() {
   vPosition = aPosition;
 }`;
 
-/** The newest drawing over what is kept. */
-const PICTURE_FRAGMENT = `#version 300 es
+/**
+ * A drawing as 8 bits would have it, but for the rounding. A float can also be below 0, above 1 or no number at all,
+ * and what is kept would never get rid of that.
+ */
+const DRAWING_FRAGMENT = `#version 300 es
+precision highp float;
+precision highp sampler2D;
 in vec2 vPosition;
 out vec4 finalColor;
-uniform sampler2D uKept;
 uniform sampler2D uDrawing;
+
+vec4 drawingAt(ivec2 place) {
+  vec4 drawing = texelFetch(uDrawing, place, 0);
+  drawing = mix(drawing, vec4(0.0), isnan(drawing));
+  float alpha = clamp(drawing.a, 0.0, 1.0);
+  return vec4(clamp(drawing.rgb, 0.0, alpha), alpha);
+}
+`;
+
+/** The newest drawing over what is kept. */
+const PICTURE_FRAGMENT = `${DRAWING_FRAGMENT}
+uniform sampler2D uKept;
 
 void main() {
   ivec2 place = ivec2(vPosition);
-  vec4 drawing = texelFetch(uDrawing, place, 0);
+  vec4 drawing = drawingAt(place);
   finalColor = drawing + texelFetch(uKept, place, 0) * (1.0 - drawing.a);
 }`;
 
 /** A drawing over itself, uCount times. */
-const STEPS_FRAGMENT = `#version 300 es
-in vec2 vPosition;
-out vec4 finalColor;
-uniform sampler2D uDrawing;
+const STEPS_FRAGMENT = `${DRAWING_FRAGMENT}
 uniform float uCount;
 
 void main() {
-  vec4 drawing = texelFetch(uDrawing, ivec2(vPosition), 0);
+  vec4 drawing = drawingAt(ivec2(vPosition));
   float times = drawing.a > 0.0 ? (1.0 - pow(1.0 - drawing.a, uCount)) / drawing.a : uCount;
   finalColor = uCount == 1.0 ? drawing : drawing * times;
 }`;
@@ -84,6 +105,67 @@ const fitLayer = (
   geometry.width = width;
   geometry.height = height;
   geometry.build({});
+};
+
+let canBePrecise: boolean | undefined;
+
+/** What a graphics card says that it can isn't enough: a mistake would leave the preview black. */
+const formatsOf = ({ gl }: { gl?: WebGL2RenderingContext }): Formats => {
+  // Asked for in the context that draws too, as it is only allowed there from then on.
+  const isAllowed =
+    !!gl?.getExtension("EXT_color_buffer_float") &&
+    !!gl.getExtension("EXT_float_blend");
+  if (!isAllowed) return COARSE;
+  canBePrecise ??= tryToBlend();
+  return canBePrecise ? PRECISE : COARSE;
+};
+
+/** Draws a half transparent white into floats twice, and looks whether three quarters are there. */
+const tryToBlend = (): boolean => {
+  const gl = document.createElement("canvas").getContext("webgl2");
+  if (!gl) return false;
+  gl.getExtension("EXT_color_buffer_float");
+  gl.getExtension("EXT_float_blend");
+  const program = gl.createProgram()!;
+  for (const [type, source] of [
+    [
+      gl.VERTEX_SHADER,
+      "void main() { gl_Position = vec4(0, 0, 0, 1); gl_PointSize = 1.0; }",
+    ],
+    [
+      gl.FRAGMENT_SHADER,
+      "precision highp float; void main() { gl_FragColor = vec4(0.5); }",
+    ],
+  ] as const) {
+    const shader = gl.createShader(type)!;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+  }
+  gl.linkProgram(program);
+  gl.useProgram(program);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.viewport(0, 0, 1, 1);
+  const works = [gl.RGBA16F, gl.RGBA32F].every((format) => {
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texStorage2D(gl.TEXTURE_2D, 1, format, 1, 1);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+    gl.framebufferTexture2D(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      gl.getParameter(gl.TEXTURE_BINDING_2D),
+      0,
+    );
+    gl.drawArrays(gl.POINTS, 0, 1);
+    gl.drawArrays(gl.POINTS, 0, 1);
+    const pixel = new Float32Array(4);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, pixel);
+    return pixel.every((value) => Math.abs(value - 0.75) < 0.01);
+  });
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  return works;
 };
 
 /**
@@ -115,9 +197,11 @@ class Trails {
     steps: { uCount: { value: 1, type: "f32" } },
   });
   private readonly nothing = new Container();
+  private readonly formats: Formats;
 
   constructor(private readonly application: Application) {
-    this.kept = this.createTexture();
+    this.formats = formatsOf(application.renderer as object);
+    this.kept = this.createTexture(this.formats.kept);
     // It has what is kept in it, and takes the place of what was there.
     this.pictureLayer.blendMode = "none";
     this.pictureLayer.visible = false;
@@ -167,14 +251,14 @@ class Trails {
     if (this.kept.width === width && this.kept.height === height) {
       this.empty(this.kept);
     } else {
-      this.replaceKept(this.createTexture());
+      this.replaceKept(this.createTexture(this.formats.kept));
     }
   }
 
   /** As a picture file has it: transparent where nothing was drawn. */
   toCanvas(): HTMLCanvasElement {
     const { renderer } = this.application;
-    const texture = this.createTexture();
+    const texture = this.createTexture("rgba8unorm");
     renderer.render({
       container: this.picture,
       target: texture,
@@ -216,7 +300,7 @@ class Trails {
     if (drawing?.width === width && drawing.height === height) return drawing;
     this.letGo();
     drawing?.destroy(true);
-    return (this.drawings[index] = this.createTexture());
+    return (this.drawings[index] = this.createTexture(this.formats.drawing));
   }
 
   /** A shader mustn't have a texture that is destroyed. `draw` and `endSteps` give them theirs again. */
@@ -231,6 +315,7 @@ class Trails {
 
   private growKept(width: number, height: number): void {
     const larger = this.createTexture(
+      this.formats.kept,
       Math.max(this.kept.width, width),
       Math.max(this.kept.height, height),
     );
@@ -261,6 +346,7 @@ class Trails {
   }
 
   private createTexture(
+    format: TEXTURE_FORMATS,
     width = this.sceneSize().width,
     height = this.sceneSize().height,
   ): RenderTexture {
@@ -268,6 +354,7 @@ class Trails {
     const texture = RenderTexture.create({
       width,
       height,
+      format,
       scaleMode: "nearest",
     });
     this.empty(texture);
