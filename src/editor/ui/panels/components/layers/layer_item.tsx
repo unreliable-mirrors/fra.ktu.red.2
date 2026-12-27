@@ -23,6 +23,7 @@ import { ActivateThingCommand } from "../../../../commands/activate_thing_comman
 import { LAYER_SETTINGS } from "../../../../settings/isetting";
 import { AddShaderButtonComponent } from "../shaders/add_shader_button";
 import { ShaderItemComponent } from "../shaders/shader_item";
+import { ToggleLayerShadersButtonComponent } from "../shaders/toggle_layer_shaders_button";
 import { GenericInputComponent } from "../generic_input";
 import { ThingItem } from "../thing_item";
 import { keyboardShortcuts } from "../../../../../ktu/helpers/keyboard_shortcuts";
@@ -118,7 +119,19 @@ class LayerItem extends ThingItem {
                 </div>
               ))}
             </div>
-            <h4>Shaders</h4>
+            <h4>
+              Shaders
+              <div className="icons">
+                {state.shaders.length > 0 ? (
+                  <ToggleLayerShadersButtonComponent
+                    layerId={state.id}
+                    shaders={state.shaders}
+                  />
+                ) : (
+                  <></>
+                )}
+              </div>
+            </h4>
             {Object.keys(CATEGORIZED_SHADERS).map((category) => (
               <div>
                 <span>{category}</span>
