@@ -2,10 +2,11 @@ import jsx from "texsaur";
 import { DisplayLayerState, KTUComponent } from "fra.ktu.red-component";
 import { ISetting } from "../../../../settings/isetting";
 import { takePicture, whyNoPicture } from "../../../../helpers/camera_picture";
+import { RecordButtonComponent } from "./record_button";
 
 const CHECK_MS = 250;
 
-/** Hands what the camera of a layer gives at the click to its setting. */
+/** Hands what the camera of a layer gives at the click to its setting. The button "Record" is beside it. */
 class TakePictureButton extends KTUComponent {
   private layer: DisplayLayerState;
   private setting: ISetting;
@@ -51,6 +52,7 @@ class TakePictureButton extends KTUComponent {
         >
           Take picture
         </button>
+        <RecordButtonComponent layer={this.layer} reason={reason} />
         {reason ? <span className="reason"> {reason}</span> : <></>}
       </span>
     );

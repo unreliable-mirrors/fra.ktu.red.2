@@ -585,6 +585,61 @@ describe("a picture from a camera layer (#26)", () => {
   });
 });
 
+describe("a recording from a camera layer (#14)", () => {
+  const WEBM = "data:video/webm;base64,AAAA";
+  let last: { layer: any; position: number };
+  const add = () => executeCommand(new CameraToLayerCommand(2, WEBM, "recording", last));
+  beforeEach(() => {
+    addCamera();
+    last = { layer: scene().layers[1], position: 1 };
+    store.setStore("activeThingId", 2);
+  });
+
+  test("is a video layer above the camera layer as it is now, wherever that is", () => {
+    executeCommand(new MoveLayerUpCommand(2));
+    executeCommand(new SetLayerFieldCommand(2, "panX", 0.1));
+    add();
+    const { layers, assets, counter } = scene();
+    expect(layers.map(({ id }) => id)).toEqual([1, 3, 2, expect.any(Number)]);
+    expect(layers[3] as any).toMatchObject({ type: "video", name: `two_recording_${counter}`, panX: 0.1, timeLength: -1 });
+    expect(assets[(layers[3] as any).imageHash]).toBe(WEBM);
+    expect(store.getStore("activeThingId")).toBe(layers[3].id);
+  });
+
+  test("is where the camera layer was if that is gone, as it was last", () => {
+    executeCommand(new SetLayerFieldCommand(2, "scale", 3));
+    executeCommand(new RemoveLayerCommand(scene().layers[1]));
+    const before = savedScene();
+    add();
+    const after = savedScene();
+    expect(after.layers.map(({ id }) => id)).toEqual([1, expect.any(Number), 3]);
+    expect(after.layers[1] as any).toMatchObject({ type: "video", scale: 3 });
+    expect(after.layers[1].shaders).toHaveLength(3);
+    undoCommand();
+    expect(savedScene()).toEqual(before);
+    redoCommand();
+    expect(savedScene()).toEqual(after);
+  });
+
+  test("is on top if there are fewer layers than before", () => {
+    last.position = 9;
+    scene().layers = [scene().layers[0]];
+    add();
+    expect(scene().layers.map(({ type }) => type)).toEqual(["background", "video"]);
+  });
+
+  test("leaves the selection to what is being edited, and takes it from the camera layer and its shaders", () => {
+    store.setStore("activeThingId", 3);
+    add();
+    expect(store.getStore("activeThingId")).toBe(3);
+    undoCommand();
+    expect(store.getStore("activeThingId")).toBe(3);
+    store.setStore("activeThingId", scene().layers[1].shaders[0].id);
+    add();
+    expect(store.getStore("activeThingId")).toBe(scene().layers[2].id);
+  });
+});
+
 // What was done to the copy looks for it by its id, so redo has to keep that.
 describe("redoing what was done to a copy", () => {
   test("a changed field of a duplicated layer comes back", () => {

@@ -1,11 +1,7 @@
 import jsx from "texsaur";
 import { KTUComponent, SceneState } from "fra.ktu.red-component";
-import { NewStateCommand } from "../../../commands/new_state_command";
-import {
-  canRedo,
-  canUndo,
-  executeCommand,
-} from "../../../../ktu/helpers/commands_manager";
+import { replaceScene } from "../../../helpers/replace_scene";
+import { canRedo, canUndo } from "../../../../ktu/helpers/commands_manager";
 
 class OpenStateButton extends KTUComponent {
   constructor() {
@@ -85,7 +81,7 @@ class OpenStateButton extends KTUComponent {
   receivedText(e: ProgressEvent<FileReader>) {
     const lines: string = e.target!.result as string;
     const payload = JSON.parse(lines) as SceneState;
-    executeCommand(new NewStateCommand(payload));
+    void replaceScene(payload);
   }
 
   handleClick() {

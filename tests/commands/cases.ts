@@ -57,6 +57,8 @@ export const addCamera = () => {
   layers[1] = { ...CameraLayer.getDefaultState("editorScene"), id, name, shaders };
 };
 
+let goneCamera: any;
+
 /** The first modulator moves a layer, a shader in it, one on the scene and another modulator. */
 const assignFirstModulator = () => {
   const { layers, shaders, modulators } = scene();
@@ -82,6 +84,15 @@ export const undoable: Record<string, Case[]> = {
         assignFirstModulator();
       },
       command: () => new CameraToLayerCommand(2, "data:image/jpeg;base64,AAAA", "picture"),
+    },
+    {
+      name: "a recording of one that is gone",
+      arrange: () => {
+        addCamera();
+        [goneCamera] = scene().layers.splice(1, 1);
+      },
+      command: () =>
+        new CameraToLayerCommand(2, "data:video/webm;base64,AAAA", "recording", { layer: goneCamera, position: 1 }),
     },
   ],
   DuplicateLayerCommand: [

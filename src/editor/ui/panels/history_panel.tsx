@@ -5,11 +5,10 @@ import {
   canUndo,
   redoCommand,
   undoCommand,
-  executeCommand,
 } from "../../../ktu/helpers/commands_manager";
 import { HistoryItemComponent } from "./components/history_item";
 import { keyboardShortcuts } from "../../../ktu/helpers/keyboard_shortcuts";
-import { NewStateCommand } from "../../commands/new_state_command";
+import { replaceScene } from "../../helpers/replace_scene";
 import {
   type AutosaveStatus,
   loadRestorableSession,
@@ -174,7 +173,7 @@ class HistoryPanel extends KTUComponent {
   async restoreSession() {
     const scene = await loadRestorableSession();
     if (scene) {
-      executeCommand(new NewStateCommand(scene));
+      await replaceScene(scene);
       // Before any edit: what is offered now is the scene that it replaced.
       scheduleAutosave();
     }

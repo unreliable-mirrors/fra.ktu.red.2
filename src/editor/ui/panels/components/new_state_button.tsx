@@ -1,11 +1,7 @@
 import jsx from "texsaur";
 import { KTUComponent } from "fra.ktu.red-component";
-import {
-  canRedo,
-  canUndo,
-  executeCommand,
-} from "../../../../ktu/helpers/commands_manager";
-import { NewStateCommand } from "../../../commands/new_state_command";
+import { canRedo, canUndo } from "../../../../ktu/helpers/commands_manager";
+import { replaceScene } from "../../../helpers/replace_scene";
 import { keyboardShortcuts } from "../../../../ktu/helpers/keyboard_shortcuts";
 
 class NewStateButton extends KTUComponent {
@@ -50,7 +46,7 @@ class NewStateButton extends KTUComponent {
 
   handleClick() {
     if (!this.hasHistoryEntries()) {
-      executeCommand(new NewStateCommand());
+      void replaceScene();
       return;
     }
 
@@ -71,7 +67,7 @@ class NewStateButton extends KTUComponent {
 
   confirmCreateNewFile() {
     this.hideConfirmModal();
-    executeCommand(new NewStateCommand());
+    void replaceScene();
   }
 }
 

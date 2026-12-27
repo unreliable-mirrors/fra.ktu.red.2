@@ -952,6 +952,251 @@ describe("a picture from a camera layer (#26)", () => {
   });
 });
 
+describe("recording a camera layer (#14)", () => {
+  /** Of the brightness, from 0 to 255. */
+  const PER_SECOND = 90;
+
+  /** The page gets a camera that is black when a recording begins, and gets lighter as time passes. */
+  const openGreyCamera = async (editor: Editor) => {
+    await editor.allowCamera();
+    await editor.page.evaluate((perSecond) => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        const canvas = document.createElement("canvas");
+        [canvas.width, canvas.height] = [640, 480];
+        const context = canvas.getContext("2d")!;
+        const draw = () => {
+          const seconds = (Date.now() - ((window as any).recordedFrom ?? Date.now())) / 1000;
+          context.fillStyle = `rgb(${[0, 0, 0].fill(seconds * perSecond)})`;
+          context.fillRect(0, 0, 640, 480);
+        };
+        draw();
+        setInterval(draw, 30);
+        const stream = canvas.captureStream();
+        ((window as any).cameraTracks ??= []).push(...stream.getVideoTracks());
+        return stream;
+      };
+      // A recorder that takes long to get ready is replaced, and what counts is the last one.
+      const original = MediaRecorder.prototype.start;
+      MediaRecorder.prototype.start = function (...args) {
+        (window as any).recordedFrom = Date.now();
+        original.apply(this, args);
+      };
+    }, PER_SECOND);
+    await openCamera(editor, { fillCanvas: true });
+    await takePictureIs(editor, "");
+  };
+  /** A click in the page itself, as panels are drawn again when something changes. */
+  const press = (editor: Editor, text: string, inside = "record-button") =>
+    editor.page.waitForFunction(
+      (text, inside) => {
+        const button = [...document.querySelectorAll<HTMLButtonElement>(`${inside} button`)].find(
+          (button) => button.textContent?.trim() === text && !button.disabled,
+        );
+        button?.click();
+        return !!button;
+      },
+      {},
+      text,
+      inside,
+    );
+  const recordedFor = (editor: Editor, ms: number) =>
+    editor.page.waitForFunction((ms) => Date.now() - (window as any).recordedFrom >= ms, {}, ms);
+  const record = async (editor: Editor, ms: number) => {
+    await press(editor, "Record");
+    // It counts once the browser is ready.
+    await editor.page.waitForFunction(() => /^\d+ of 60 s$/.test(document.querySelector("record-button .seconds")?.textContent?.trim() ?? ""));
+    await editor.page.waitForFunction((ms) => Date.now() - (window as any).recordedFrom >= ms, {}, ms);
+  };
+  const layerCount = (editor: Editor, count: number) =>
+    editor.page.waitForFunction((count) => document.querySelectorAll("layer-item").length === count, {}, count);
+  /** As from browsers that don't complete the file at the end: without its duration and an index. */
+  const recordAsLive = (editor: Editor) =>
+    editor.page.evaluate(() => {
+      const original = MediaRecorder.prototype.start;
+      MediaRecorder.prototype.start = function () {
+        original.call(this, 100);
+      };
+    });
+  /** The recordings of a scene from below to above, as the browser plays them: their duration, and how light they are at a time. */
+  const play = (editor: Editor, scene: Scene, time: number) =>
+    editor.page.evaluate(
+      async (contents, time) => {
+        const seen: { duration: number; light: number }[] = [];
+        for (const content of contents) {
+          const video = document.createElement("video");
+          video.muted = true;
+          video.src = content;
+          await new Promise((resolve, reject) => {
+            video.oncanplaythrough = resolve;
+            video.onerror = () => reject(new Error("The recording can't be played."));
+          });
+          const { duration } = video;
+          await new Promise((resolve) => {
+            video.onseeked = resolve;
+            video.currentTime = time;
+          });
+          const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+          context.drawImage(video, 0, 0, 1, 1);
+          seen.push({ duration, light: context.getImageData(0, 0, 1, 1).data[0]! });
+        }
+        return seen;
+      },
+      scene.layers.filter((layer) => layer.type === "video").map((layer) => scene.assets[layer.imageHash]!),
+      time,
+    );
+
+  const selectCamera = async (editor: Editor) => {
+    await editor.page.evaluate(() => {
+      const titles = [...document.querySelectorAll<HTMLElement>("layer-item .title")];
+      titles.find((title) => title.textContent === "camera_1")!.click();
+    });
+    await takePictureIs(editor, "");
+  };
+  /** Only for what looks at the clock. */
+  const passMinute = (editor: Editor) =>
+    editor.page.evaluate(() => {
+      const original = performance.now;
+      performance.now = () => original.call(performance) + 60_000;
+    });
+
+  inEditorAlone("it becomes a layer that plays, loops, and is at its time in every export, also from a file", async (editor) => {
+    await openGreyCamera(editor);
+    await editor.setInfo("Duration", 3);
+    await record(editor, 1000);
+    // Working goes on meanwhile, also with undo.
+    await editor.set("layers-panel", "scale", "2");
+    await editor.click("Undo");
+    await editor.click("Redo");
+    await editor.click("Undo");
+    await recordedFor(editor, 2000);
+    await press(editor, "Stop");
+    const real = (await editor.page.evaluate(() => Date.now() - (window as any).recordedFrom)) / 1000;
+    await layerCount(editor, 3);
+    expect(await editor.history()).toEqual(["CameraToLayer", "SetSceneField"]);
+
+    const { scene, text } = await editor.save();
+    expect(scene.layers.map((layer) => layer.type)).toEqual(["background", "camera", "video"]);
+    expect(scene.layers[2]).toMatchObject({ fillCanvas: true, scale: 1, timeFrom: 0, timeLength: -1 });
+    expect(scene.assets[scene.layers[2].imageHash]).toStartWith("data:video/webm;base64,");
+    const { duration } = (await play(editor, scene, 1))[0]!;
+    // A slow computer begins late.
+    expect(duration).toBeWithin(real - 1, real + 0.3);
+
+    await editor.click("Undo");
+    await layerCount(editor, 2);
+    expect(Object.keys((await editor.save()).scene.assets)).toEqual([]);
+    await editor.click("Redo");
+    await layerCount(editor, 3);
+    expect((await editor.save()).scene).toEqual(scene);
+
+    // From the autosave, and from the file.
+    await editor.load();
+    await press(editor, "Restore Session", ".restore-session-row");
+    await layerCount(editor, 3);
+    expect((await editor.save()).scene).toEqual(scene);
+    await editor.load();
+    await editor.openFile(text);
+    const light = (picture: Picture) => picture.at(48, 64)[0]!;
+    while (light(await editor.preview()) < 60) await editor.frames();
+    const sequence = (await editor.exportSequence()).map(light);
+    expect(sequence).toHaveLength(90);
+    const { pictures } = await editor.exportGif();
+    // From its beginning, as the first picture of the camera can come late too.
+    const expected = (frame: number) => ((frame / 30) % duration) * PER_SECOND;
+    const late = sequence[15]! - expected(15);
+    expect(late).toBeWithin(-15, PER_SECOND);
+    const wrong = [...sequence, ...pictures.map(light)].filter((value, i) => {
+      const frame = [...sequence.keys(), 0, 45, 89][i]!;
+      // Right where it starts over it may be either of the two.
+      const place = (frame / 30) % duration;
+      const isTurn = Math.min(place, duration - place) < 0.1;
+      return !isTurn && Math.abs(value - expected(frame) - late) > 0.2 * PER_SECOND;
+    });
+    // Those that a slow computer left out.
+    expect(wrong.length).toBeLessThan(10);
+  });
+
+  inEditorAlone("what ends it makes it a layer: no camera, no layer, another camera, or the time", async (editor) => {
+    await openGreyCamera(editor);
+    await recordAsLive(editor);
+    // Unplugged: the browser says so, and the layer takes the next camera.
+    await record(editor, 1000);
+    await editor.page.evaluate(() => {
+      const track: MediaStreamTrack = (window as any).cameraTracks.at(-1);
+      track.stop();
+      track.dispatchEvent(new Event("ended"));
+    });
+    await layerCount(editor, 3);
+
+    await selectCamera(editor);
+    await record(editor, 1000);
+    await passMinute(editor);
+    await layerCount(editor, 4);
+
+    await selectCamera(editor);
+    await record(editor, 1000);
+    await editor.choose("layers-panel", "cameraId", "fake_device_1");
+    await layerCount(editor, 5);
+
+    await selectCamera(editor);
+    await record(editor, 1000);
+    await editor.page.click("layer-item:has(record-button) .header .icons span:last-child");
+    await editor.page.waitForFunction(() => !document.querySelector("camera-select"));
+    await layerCount(editor, 5);
+    expect((await editor.history()).slice(0, 2)).toEqual(["CameraToLayer", "RemoveLayer"]);
+
+    const { scene } = await editor.save();
+    expect(scene.layers.map((layer) => layer.type)).toEqual(["background", "video", "video", "video", "video"]);
+    for (const { duration, light } of await play(editor, scene, 0.6)) {
+      expect(duration).toBeWithin(0.4, 3);
+      expect(light).toBeGreaterThan(5);
+    }
+  });
+
+  inEditorAlone("another scene doesn't get it, an export comes first, and the page asks before it is left", async (editor) => {
+    await openGreyCamera(editor);
+    await editor.setInfo("Name", "recorded");
+    await editor.setInfo("Duration", 1);
+    await record(editor, 700);
+    // The time is up in the middle of the export.
+    await editor.page.evaluate(() => {
+      const isThere = (selector: string) => !!document.querySelector(selector);
+      setInterval(() => {
+        if (isThere(".export-overlay:not(.hidden)") && document.querySelectorAll("layer-item").length > 2) (window as any).isEarly = true;
+      }, 5);
+    });
+    const exporting = editor.exportSequence();
+    await editor.page.waitForSelector(".export-overlay:not(.hidden)");
+    await passMinute(editor);
+    expect(await exporting).toHaveLength(30);
+    await layerCount(editor, 3);
+    expect(await editor.page.evaluate(() => (window as any).isEarly)).toBeUndefined();
+
+    await selectCamera(editor);
+    await record(editor, 700);
+    const asked = new Promise<string>((resolve) =>
+      editor.page.once("dialog", async (dialog) => {
+        await dialog.dismiss();
+        resolve(dialog.type());
+      }),
+    );
+    await editor.page.evaluate(() => location.reload());
+    expect(await asked).toBe("beforeunload");
+
+    await editor.newFile();
+    await editor.page.waitForFunction(() => document.querySelector<HTMLInputElement>("#file-info-panel input")?.value !== "recorded");
+    await layerCount(editor, 1);
+    expect((await editor.save()).scene).toMatchObject({ layers: [{ type: "background" }], assets: {} });
+    await press(editor, "Restore Session", ".restore-session-row");
+    await layerCount(editor, 4);
+    const { scene } = await editor.save();
+    expect(scene.name).toBe("recorded");
+    expect(await play(editor, scene, 0.5)).toHaveLength(2);
+    // It is stored, so nothing is asked.
+    await editor.load();
+  });
+});
+
 describe("the anchor and the angle of a layer (#17)", () => {
   /** Red, green, blue and yellow quarters, 32 by 32 in a scene of 96 by 128, with the upper left corner in the middle. */
   async function quarters(editor: Editor, settings: object = {}): Promise<Scene> {
