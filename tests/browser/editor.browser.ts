@@ -953,6 +953,8 @@ describe("trails (#59)", () => {
     await editor.choose("layers-panel", "panX", "scene.elapsedRatio");
     for (let i = 0; i < 10; i++) await editor.page.click("#skip-next");
     await Bun.sleep(100);
+    // A slow computer may not have drawn the last place yet.
+    await editor.frames(5);
     const before = await editor.preview();
     expect(before.at(24, 6)).toEqual([255, 0, 0, 255]);
     const time = () => editor.page.$eval("time-renderer", (time) => time.textContent);
