@@ -31,4 +31,11 @@ jobs:
         run: bun run build
 
       - name: Test in a browser
-        run: bun run test:browser
+        run: bun tests/browser/tmp_vid.ts
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vids
+          path: vids
+
