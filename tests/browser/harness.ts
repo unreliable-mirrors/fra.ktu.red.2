@@ -449,8 +449,9 @@ export class Editor {
         });
         const urls: string[] = [];
         for (const time of times) {
+          // The place is found before its picture is there, and drawing would draw nothing.
           await new Promise((resolve) => {
-            video.onseeked = resolve;
+            video.requestVideoFrameCallback(resolve);
             video.currentTime = time;
           });
           const canvas = document.createElement("canvas");

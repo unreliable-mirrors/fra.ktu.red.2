@@ -830,7 +830,7 @@ describe("trails (#59)", () => {
 
     // It is recorded while it plays, and compressed. A busy computer leaves frames out, but never builds up faster.
     const [start, end] = await editor.exportVideo(0, 60);
-    expect(start!.at(...CENTRE)[0]!).toBeLessThan(levels[4]!);
+    expect(start!.at(...CENTRE)[0]!).toBeWithin(5, levels[4]!);
     expect(end!.at(...CENTRE)[0]!).toBeWithin(levels[16]!, levels[32]! + 6);
 
     await editor.takeOverClock();
