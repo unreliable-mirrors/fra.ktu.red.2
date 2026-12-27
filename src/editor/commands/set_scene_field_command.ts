@@ -4,13 +4,16 @@ import { OriginalField } from "../helpers/original_field";
 
 export class SetSceneFieldCommand implements ICommand {
   historyLabel = "SetSceneFieldCommand";
-  field: "name" | "duration";
+  field: "name" | "duration" | "trailFade";
   value: string | number;
   original = new OriginalField();
 
   constructor(field: "name", value: string);
-  constructor(field: "duration", value: number);
-  constructor(field: "name" | "duration", value: string | number) {
+  constructor(field: "duration" | "trailFade", value: number);
+  constructor(
+    field: "name" | "duration" | "trailFade",
+    value: string | number,
+  ) {
     this.field = field;
     this.value = value;
   }

@@ -10,9 +10,11 @@ import {
   type TEXTURE_FORMATS,
   Texture,
   type Ticker,
+  UniformGroup,
   UPDATE_PRIORITY,
 } from "pixi.js";
 import { DataStore, EventDispatcher } from "fra.ktu.red-component";
+import { getTrailFade } from "./trail_fade";
 
 /** So often a drawing stays, in the preview and in exports, whatever the screen does. */
 export const FRAME_RATE = 30;
@@ -28,7 +30,7 @@ const TRANSPARENT = [0, 0, 0, 0] as [number, number, number, number];
 type Formats = { kept: TEXTURE_FORMATS; drawing: TEXTURE_FORMATS };
 /** With these a faint background fades a trail out until nothing of it is left (ADR 0008). */
 const PRECISE: Formats = { kept: "rgba32float", drawing: "rgba16float" };
-/** Every graphics card has this. A fade stops early in it, and leaves a ghost. */
+/** Every graphics card has this. A faint background stops fading early in it, and leaves a ghost. */
 const COARSE: Formats = { kept: "rgba8unorm", drawing: "rgba8unorm" };
 
 /**
@@ -67,24 +69,60 @@ vec4 drawingAt(ivec2 place) {
 }
 `;
 
-/** The newest drawing over what is kept. */
+/** The newest drawing over what is kept, as that will be at the end of this step: with a fade of 1 nothing is left. */
 const PICTURE_FRAGMENT = `${DRAWING_FRAGMENT}
 uniform sampler2D uKept;
+uniform float uFade;
 
 void main() {
   ivec2 place = ivec2(vPosition);
   vec4 drawing = drawingAt(place);
-  finalColor = drawing + texelFetch(uKept, place, 0) * (1.0 - drawing.a);
+  finalColor = drawing + texelFetch(uKept, place, 0) * (1.0 - drawing.a) * (1.0 - uFade);
 }`;
 
-/** A drawing over itself, uCount times. */
-const STEPS_FRAGMENT = `${DRAWING_FRAGMENT}
+const STEPS = `${DRAWING_FRAGMENT}
 uniform float uCount;
+uniform float uFade;
 
+/** The share of what is kept that a step takes away. */
+float lossOf(vec4 drawing) {
+  return drawing.a + uFade * (1.0 - drawing.a);
+}
+`;
+
+/** A drawing over itself, uCount times, fading in between. */
+const STEPS_FRAGMENT = `${STEPS}
 void main() {
   vec4 drawing = drawingAt(ivec2(vPosition));
-  float times = drawing.a > 0.0 ? (1.0 - pow(1.0 - drawing.a, uCount)) / drawing.a : uCount;
+  float loss = lossOf(drawing);
+  float times = loss > 0.0 ? (1.0 - pow(1.0 - loss, uCount)) / loss : uCount;
   finalColor = uCount == 1.0 ? drawing : drawing * times;
+}`;
+
+/** What uCount steps take away of what was kept before them. Only for a fade: without one, blending does it. */
+const LOSS_FRAGMENT = `${STEPS}
+void main() {
+  float loss = lossOf(drawingAt(ivec2(vPosition)));
+  finalColor = vec4(0.0, 0.0, 0.0, uCount == 1.0 ? loss : 1.0 - pow(1.0 - loss, uCount));
+}`;
+
+/**
+ * The same as both, for what is kept in 8 bits. There a small loss would be rounded to none, so what is left is
+ * rounded down: a fade ends, though sooner than it should.
+ */
+const COARSE_FADE_FRAGMENT = `${STEPS}
+uniform sampler2D uKept;
+
+void main() {
+  ivec2 place = ivec2(vPosition);
+  finalColor = texelFetch(uKept, place, 0);
+  // What a smaller size of the scene hides.
+  if (any(greaterThanEqual(place, textureSize(uDrawing, 0)))) return;
+  vec4 drawing = drawingAt(place);
+  float rest = 1.0 - lossOf(drawing);
+  for (int i = 0; i < int(uCount); i++) {
+    finalColor = drawing + floor(finalColor * 255.0 * rest) / 255.0;
+  }
 }`;
 
 const createLayer = (
@@ -181,20 +219,39 @@ class Trails {
    * lose them: the size is typed digit by digit, and can be undone.
    */
   private kept: RenderTexture;
+  /** Only for a fade in 8 bits, which reads what is kept and can't write to it at the same time. */
+  private spare: RenderTexture | null = null;
   /** What is drawn into in turn. The second is only made for a screen that is faster than the steps. */
   private readonly drawings: RenderTexture[] = [];
   /** One of these. It lies over what is kept. */
   private newest: RenderTexture | null = null;
   /** One of these too: the first of this step, often the newest as well. */
   private staying: RenderTexture | null = null;
+  private readonly steps = new UniformGroup({
+    uCount: { value: 1, type: "f32" },
+    uFade: { value: 0, type: "f32" },
+  });
   private readonly pictureLayer = createLayer(PICTURE_FRAGMENT, {
     uKept: Texture.EMPTY.source,
     uDrawing: Texture.EMPTY.source,
+    steps: this.steps,
   });
-  /** What `endSteps` draws. */
+  /** What `endSteps` draws: the first only for a fade. */
+  private readonly lossLayer = createLayer(LOSS_FRAGMENT, {
+    uDrawing: Texture.EMPTY.source,
+    steps: this.steps,
+  });
   private readonly stepsLayer = createLayer(STEPS_FRAGMENT, {
     uDrawing: Texture.EMPTY.source,
-    steps: { uCount: { value: 1, type: "f32" } },
+    steps: this.steps,
+  });
+  private readonly stepsLayers = new Container();
+  /** In place of both, for a fade in 8 bits. In a container, as PixiJS ignores the blend mode of what it is told to draw. */
+  private readonly coarseFade = new Container();
+  private readonly coarseFadeLayer = createLayer(COARSE_FADE_FRAGMENT, {
+    uKept: Texture.EMPTY.source,
+    uDrawing: Texture.EMPTY.source,
+    steps: this.steps,
   });
   private readonly nothing = new Container();
   private readonly formats: Formats;
@@ -206,6 +263,10 @@ class Trails {
     this.pictureLayer.blendMode = "none";
     this.pictureLayer.visible = false;
     this.picture.addChild(this.pictureLayer);
+    this.lossLayer.blendMode = "erase";
+    this.stepsLayers.addChild(this.lossLayer, this.stepsLayer);
+    this.coarseFadeLayer.blendMode = "none";
+    this.coarseFade.addChild(this.coarseFadeLayer);
   }
 
   get isEmpty(): boolean {
@@ -223,25 +284,56 @@ class Trails {
       clear: true,
       clearColor: TRANSPARENT,
     });
+    this.steps.uniforms.uFade = getTrailFade();
     fitLayer(this.pictureLayer, this.newest);
     this.pictureLayer.shader!.resources.uKept = this.kept.source;
     this.pictureLayer.shader!.resources.uDrawing = this.newest.source;
     this.pictureLayer.visible = true;
   }
 
-  /** So many steps are over: their drawing stays, once for each. */
+  /** So many steps are over: their drawing stays, once for each, and what was kept before fades as often. */
   endSteps(count: number): void {
     if (!this.staying || count < 1) return;
-    fitLayer(this.stepsLayer, this.staying);
-    const { resources } = this.stepsLayer.shader!;
-    resources.uDrawing = this.staying.source;
-    resources.steps.uniforms.uCount = count;
+    const fade = getTrailFade();
+    this.steps.uniforms.uCount = count;
+    this.steps.uniforms.uFade = fade;
+    if (fade > 0 && this.formats === COARSE) {
+      this.fadeCoarsely(this.staying);
+    } else {
+      this.lossLayer.visible = fade > 0;
+      // With a fade, the alpha of the drawing isn't all that is taken away.
+      this.stepsLayer.blendMode = fade > 0 ? "add" : "normal";
+      for (const layer of [this.lossLayer, this.stepsLayer]) {
+        fitLayer(layer, this.staying);
+        layer.shader!.resources.uDrawing = this.staying.source;
+      }
+      this.application.renderer.render({
+        container: this.stepsLayers,
+        target: this.kept,
+        clear: false,
+      });
+    }
+    this.staying = null;
+  }
+
+  private fadeCoarsely(drawing: RenderTexture): void {
+    const { kept } = this;
+    const { width, height } = kept;
+    if (this.spare?.width !== width || this.spare.height !== height) {
+      this.letGo();
+      this.spare?.destroy(true);
+      this.spare = this.createTexture(this.formats.kept, width, height);
+    }
+    fitLayer(this.coarseFadeLayer, kept);
+    this.coarseFadeLayer.shader!.resources.uKept = kept.source;
+    this.coarseFadeLayer.shader!.resources.uDrawing = drawing.source;
     this.application.renderer.render({
-      container: this.stepsLayer,
-      target: this.kept,
+      container: this.coarseFade,
+      target: this.spare,
       clear: false,
     });
-    this.staying = null;
+    this.kept = this.spare;
+    this.spare = kept;
   }
 
   clear(): void {
@@ -279,13 +371,16 @@ class Trails {
 
   destroy(): void {
     this.letGo();
-    for (const layer of [this.pictureLayer, this.stepsLayer]) {
+    for (const layer of this.layers) {
       layer.geometry.destroy();
       layer.destroy();
     }
     this.picture.destroy();
+    this.stepsLayers.destroy();
+    this.coarseFade.destroy();
     this.nothing.destroy();
     this.kept.destroy(true);
+    this.spare?.destroy(true);
     for (const drawing of this.drawings) drawing.destroy(true);
   }
 
@@ -306,11 +401,21 @@ class Trails {
   /** A shader mustn't have a texture that is destroyed. `draw` and `endSteps` give them theirs again. */
   private letGo(): void {
     const nothing = Texture.EMPTY.source;
-    Object.assign(this.pictureLayer.shader!.resources, {
-      uKept: nothing,
-      uDrawing: nothing,
-    });
-    this.stepsLayer.shader!.resources.uDrawing = nothing;
+    for (const layer of this.layers) {
+      layer.shader!.resources.uDrawing = nothing;
+    }
+    for (const layer of [this.pictureLayer, this.coarseFadeLayer]) {
+      layer.shader!.resources.uKept = nothing;
+    }
+  }
+
+  private get layers(): Mesh<PlaneGeometry, Shader>[] {
+    return [
+      this.pictureLayer,
+      this.lossLayer,
+      this.stepsLayer,
+      this.coarseFadeLayer,
+    ];
   }
 
   private growKept(width: number, height: number): void {

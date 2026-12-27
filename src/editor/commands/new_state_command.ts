@@ -10,6 +10,7 @@ import { startAutosaveSession } from "../helpers/autosave";
 import { touchThingsById } from "../helpers/active_helper";
 import { showEmulatorsOf } from "../helpers/emulators";
 import { clearTrails } from "../helpers/trails";
+import type { EditorScene } from "../helpers/trail_fade";
 
 export class NewStateCommand implements ICommand {
   historyLabel = "NewStateCommand";
@@ -21,11 +22,12 @@ export class NewStateCommand implements ICommand {
   execute(): void {
     startAutosaveSession();
 
-    const state: SceneState = {
+    const state: EditorScene = {
       name: getStartingName(),
       width: 604,
       height: 1072,
       duration: 5,
+      trailFade: 0,
       layers: [BackgroundLayer.getDefaultState("editorScene", "black")],
       shaders: [],
       modulators: [],

@@ -390,6 +390,10 @@ export const undoable: Record<string, Case[]> = {
       arrange: () => delete (scene() as any).duration,
       command: () => new SetSceneFieldCommand("duration", 2.5),
     },
+    {
+      name: "the trail fade, which older files lack",
+      command: () => new SetSceneFieldCommand("trailFade", 0.05),
+    },
   ],
 };
 
