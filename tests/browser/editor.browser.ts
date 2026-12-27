@@ -97,6 +97,28 @@ describe("saved files", () => {
     expect(old.differs(await show(editor, scene))).toBeLessThan(SAME);
   });
 
+  inEditor("Bichromatic Split in an old file looks as before, and undo brings that back (#22)", async (editor) => {
+    const scene = parse("old_bichromatic_split");
+    const old = await show(editor, scene);
+    const [shader] = scene.shaders;
+    await editor.page.click("shaders-panel shader-item .title");
+    await editor.set("shaders-panel", "steps", "3");
+    await editor.frames();
+    const inSteps = await editor.preview();
+    expect(inSteps.differs(old)).toBeGreaterThan(0.1);
+    await editor.page.$$eval("shaders-panel .settings > div", (rows) =>
+      rows.find((row) => row.firstElementChild?.textContent?.trim() === "flatColors:")!.querySelector("input")!.click(),
+    );
+    await editor.frames();
+    expect((await editor.preview()).colours()).toBeLessThan(inSteps.colours());
+    expect((await editor.save()).scene.shaders[0]).toEqual({ ...shader, steps: 3, flatColors: true });
+    await editor.click("Undo");
+    await editor.click("Undo");
+    await editor.frames();
+    expect((await editor.preview()).differs(old)).toBe(0);
+    expect((await editor.save()).scene.shaders[0]).toEqual({ ...shader, steps: 0, flatColors: false });
+  });
+
   inEditor("opening the same file again shows it without the edits, and it can be edited", async (editor) => {
     const scene = parse("picture");
     const move = async () => {

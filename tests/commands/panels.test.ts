@@ -196,6 +196,45 @@ describe("the number fields of a shader", () => {
   });
 });
 
+describe("the steps and flat colours of a Bichromatic Split that lacks them (#22)", () => {
+  let ui: Element;
+  let before: any;
+  beforeEach(() => {
+    resetScene();
+    ui = EditorUIComponent({});
+    document.body.appendChild(ui);
+    executeCommand(new AddShaderCommand("bichromatic_split"));
+    delete split().steps;
+    delete split().flatColors;
+    executeCommand(new ActivateThingCommand(11));
+    executeCommand(new ActivateThingCommand(split().id));
+    before = structuredClone(split());
+  });
+  afterEach(() => ui.remove());
+
+  const split = () => store.getStore("editorScene.shaders").find((shader: any) => shader.type === "bichromatic_split");
+  const input = (field: string) =>
+    [...ui.querySelectorAll<HTMLInputElement & { setting?: any }>(".active .settings generic-input")]
+      .find((item) => item.setting.field === field)!
+      .querySelector("input")!;
+
+  test("are set from the panel, and undo takes them away again", () => {
+    expect(input("flatColors").checked).toBeFalsy();
+    input("steps").value = "4";
+    input("steps").dispatchEvent(new Event("input", { bubbles: true }));
+    expect(split()).toEqual({ ...before, steps: 4 });
+    input("flatColors").checked = true;
+    input("flatColors").dispatchEvent(new Event("input", { bubbles: true }));
+    expect(split()).toEqual({ ...before, steps: 4, flatColors: true });
+    undoCommand();
+    undoCommand();
+    expect(split()).toStrictEqual(before);
+    redoCommand();
+    redoCommand();
+    expect(split()).toEqual({ ...before, steps: 4, flatColors: true });
+  });
+});
+
 describe("Trail fade (#91)", () => {
   let ui: Element;
   beforeEach(() => {

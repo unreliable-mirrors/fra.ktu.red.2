@@ -39,6 +39,29 @@ export const BICHROMATIC_SPLIT_SHADER_SETTINGS: ISetting[] = [
     signalizable: true,
   },
   {
+    field: "steps",
+    type: "integer",
+    onchange: (id: number, value: string | number | boolean, owner: string) => {
+      executeCommand(
+        new SetShaderFieldCommand(
+          id,
+          "steps",
+          parseInt(value.toString()),
+          owner,
+        ),
+      );
+    },
+    signalizable: true,
+  },
+  {
+    field: "flatColors",
+    type: "boolean",
+    onchange: (id: number, value: string | number | boolean, owner: string) => {
+      executeCommand(new SetShaderFieldCommand(id, "flatColors", value, owner));
+    },
+    signalizable: true,
+  },
+  {
     field: "redDryWet",
     type: "float",
     onchange: (id: number, value: string | number | boolean, owner: string) => {

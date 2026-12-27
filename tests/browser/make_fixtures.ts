@@ -86,6 +86,7 @@ try {
     await editor.click("posterize", "layers-panel");
     await keep(editor, "old_posterize", (scene) => delete scene.layers[1].shaders[0].threshold);
   }
+  // Bichromatic Split had neither steps nor flat colours until 27 December 2026. Its fixture from then is the old file.
   // Luma Key first had one threshold instead of two.
   if (missing("old_luma_key")) {
     const editor = await withPicture("old_luma_key");
