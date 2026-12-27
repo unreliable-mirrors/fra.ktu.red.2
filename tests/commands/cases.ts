@@ -1,4 +1,5 @@
 import { scene, store } from "./scene";
+import { CameraLayer } from "fra.ktu.red-component";
 import { executeCommand } from "../../src/ktu/helpers/commands_manager";
 import type { ICommand } from "../../src/editor/commands/icommand";
 import { ActivateThingCommand } from "../../src/editor/commands/activate_thing_command";
@@ -7,6 +8,7 @@ import { AssignEmulatorCommand } from "../../src/editor/commands/assign_emulator
 import { ExportFrameCommand } from "../../src/editor/commands/export_frame_command";
 import { ExportSequenceCommand } from "../../src/editor/commands/export_sequence_command";
 import { AddLayerCommand } from "../../src/editor/commands/layers/add_layer_command";
+import { CameraToLayerCommand } from "../../src/editor/commands/layers/camera_to_layer_command";
 import { DuplicateLayerCommand } from "../../src/editor/commands/layers/duplicate_layer_command";
 import { MoveLayerDownCommand } from "../../src/editor/commands/layers/move_layer_down_command";
 import { MoveLayerUpCommand } from "../../src/editor/commands/layers/move_layer_up_command";
@@ -48,6 +50,13 @@ const LAYER_SHADERS = "editorScene.layers.!2.shaders";
 
 const select = (id: number) => store.setStore("activeThingId", id);
 
+/** Layer 2, with its shaders, becomes one with a camera. */
+export const addCamera = () => {
+  const { layers } = scene();
+  const { id, name, shaders } = layers[1];
+  layers[1] = { ...CameraLayer.getDefaultState("editorScene"), id, name, shaders };
+};
+
 /** The first modulator moves a layer, a shader in it, one on the scene and another modulator. */
 const assignFirstModulator = () => {
   const { layers, shaders, modulators } = scene();
@@ -64,6 +73,16 @@ export const undoable: Record<string, Case[]> = {
     { name: "background", command: () => new AddLayerCommand("background") },
     { name: "video", command: () => new AddLayerCommand("video") },
     { name: "camera", command: () => new AddLayerCommand("camera") },
+  ],
+  CameraToLayerCommand: [
+    {
+      name: "with shaders and signals",
+      arrange: () => {
+        addCamera();
+        assignFirstModulator();
+      },
+      command: () => new CameraToLayerCommand(2, "data:image/jpeg;base64,AAAA", "picture"),
+    },
   ],
   DuplicateLayerCommand: [
     {

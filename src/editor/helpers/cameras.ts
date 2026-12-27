@@ -5,11 +5,22 @@ export type Cameras = {
   list: { id: string; label: string }[];
   /** Until the user has allowed the camera, browsers hide the names, and mostly the ids too. */
   allowed: boolean;
+  /** The user or the browser has said no. Not every browser can tell. */
+  refused: boolean;
 };
 
 const CHECK_MS = 1000;
 
 let following = false;
+
+const isRefused = async (): Promise<boolean> => {
+  try {
+    const name = "camera" as PermissionName;
+    return (await navigator.permissions.query({ name })).state === "denied";
+  } catch {
+    return false;
+  }
+};
 
 /** Never asks for the camera, and never fails: without access or a camera API the list is empty. */
 const readCameras = async (): Promise<Cameras> => {
@@ -29,6 +40,7 @@ const readCameras = async (): Promise<Cameras> => {
       // One without an id can't be chosen.
       .filter(({ id }) => id),
     allowed: inputs.every(({ label }) => label),
+    refused: await isRefused(),
   };
 };
 

@@ -1,4 +1,5 @@
 import { executeCommand } from "../../../ktu/helpers/commands_manager";
+import { CameraToLayerCommand } from "../../commands/layers/camera_to_layer_command";
 import { SetLayerFieldCommand } from "../../commands/layers/set_layer_field_command";
 import { ISetting } from "../isetting";
 
@@ -8,6 +9,16 @@ export const CAMERA_LAYER_SETTINGS: ISetting[] = [
     type: "camera",
     onchange: (id: number, value: string | number | boolean) => {
       executeCommand(new SetLayerFieldCommand(id, "cameraId", value));
+    },
+    signalizable: false,
+  },
+  {
+    field: "picture",
+    type: "camera-picture",
+    onchange: (id: number, value: string | number | boolean) => {
+      executeCommand(
+        new CameraToLayerCommand(id, value.toString(), "picture"),
+      );
     },
     signalizable: false,
   },

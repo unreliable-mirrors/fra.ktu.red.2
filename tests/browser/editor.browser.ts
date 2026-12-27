@@ -754,6 +754,18 @@ const cameraMenu = (editor: Editor) =>
     return { chosen: selectedOptions[0]!.textContent, options: [...options].map((option) => option.textContent) };
   });
 
+/** Waits until the button is disabled for this reason, or enabled if that is empty. */
+const takePictureIs = (editor: Editor, reason: string) =>
+  editor.page.waitForFunction(
+    (reason) => {
+      const button = document.querySelector<HTMLButtonElement>("take-picture-button button");
+      const shown = document.querySelector("take-picture-button .reason")?.textContent?.trim() ?? "";
+      return button?.disabled === (reason !== "") && shown === reason;
+    },
+    {},
+    reason,
+  );
+
 const openCamera = async (editor: Editor, settings: object) => {
   await editor.openFile(JSON.stringify(withCamera(settings)));
   await editor.page.click("layer-item .title");
@@ -799,9 +811,11 @@ describe("the camera of a layer (#27)", () => {
     while (editor.errors.length === 0) await editor.frames();
     expect(editor.errors.splice(0)).toEqual([expect.stringContaining("[CameraLayer] Failed to initialize camera NotAllowedError")]);
     expect(await cameraMenu(editor)).toEqual({ chosen: "Default camera", options: ["Default camera"] });
+    await takePictureIs(editor, "The camera is not allowed");
     await editor.allowCamera();
     await editor.page.waitForFunction(() => document.querySelectorAll("camera-select option").length === 3);
     expect((await cameraMenu(editor)).options).toEqual(["Default camera", ...FAKE]);
+    await takePictureIs(editor, "");
   });
 
   inEditor("a browser without cameras: only the default, and a file keeps its camera", async (editor) => {
@@ -811,6 +825,7 @@ describe("the camera of a layer (#27)", () => {
     await editor.load();
     await editor.page.click(ADD_CAMERA);
     expect(await cameraMenu(editor)).toEqual({ chosen: "Default camera", options: ["Default camera"] });
+    await takePictureIs(editor, "No camera is connected");
     await editor.newFile();
     await openCamera(editor, { cameraId: "elsewhere" });
     await editor.page.waitForFunction(() => document.querySelector("camera-select")!.textContent!.includes("not connected"));
@@ -843,6 +858,76 @@ describe("the camera of a layer (#27)", () => {
       expect((await cameraMenu(editor)).chosen).toBe(chosen);
     });
   }
+});
+
+describe("a picture from a camera layer (#26)", () => {
+  inEditor("looks as the camera did, stays, is saved and is one undo", async (editor) => {
+    await editor.allowCamera();
+    // The page gets the browser's camera by way of a canvas, so that it can stand still.
+    await editor.page.evaluate(() => {
+      const original = navigator.mediaDevices.getUserMedia;
+      navigator.mediaDevices.getUserMedia = async function (constraints) {
+        const video = document.createElement("video");
+        video.srcObject = await original.call(this, constraints);
+        await video.play();
+        const canvas = document.createElement("canvas");
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const context = canvas.getContext("2d")!;
+        setInterval(() => (window as any).still || context.drawImage(video, 0, 0), 40);
+        return canvas.captureStream();
+      };
+    });
+    const stand = (still: boolean) =>
+      editor.page.evaluate((still) => {
+        (window as any).still = still;
+        return new Promise<void>((resolve) => setTimeout(resolve, 500));
+      }, still);
+    const negative = parse("shader_negative").layers.at(-1).shaders[0];
+    await openCamera(editor, { hFlip: true, angle: 30, shaders: [negative] });
+    await takePictureIs(editor, "");
+
+    await stand(true);
+    const camera = await editor.preview();
+    expect(camera.colours()).toBeGreaterThan(50);
+    await editor.click("Take picture");
+    await editor.pictureDrawn("640x480");
+    const picture = await editor.preview();
+    let difference = 0;
+    for (let i = 0; i < 96 * 128; i++) {
+      const [x, y] = [i % 96, Math.floor(i / 96)];
+      picture.at(x, y).forEach((value, channel) => (difference += Math.abs(value - camera.at(x, y)[channel]!) / 3));
+    }
+    expect(difference / (96 * 128)).toBeLessThan(1);
+
+    // The camera goes on below it.
+    await stand(false);
+    expect((await editor.preview()).differs(picture)).toBe(0);
+    const { scene, text } = await editor.save();
+    expect(scene.layers.map((layer) => layer.type)).toEqual(["background", "camera", "video"]);
+    const { imageHash } = scene.layers[2];
+    expect(Object.keys(scene.assets)).toEqual([imageHash]);
+    expect(scene.assets[imageHash]).toStartWith("data:image/jpeg;base64,");
+
+    await editor.click("Undo");
+    expect(await editor.layers()).toHaveLength(2);
+    expect((await editor.save()).scene).toEqual(completed(withCamera({ hFlip: true, angle: 30, shaders: [negative] })));
+    await editor.frames(4);
+    expect((await editor.preview()).differs(picture)).toBeGreaterThan(0.01);
+    await editor.click("Redo");
+    expect((await editor.save()).scene).toEqual(scene);
+
+    // The autosave has it, and so does the file.
+    await editor.load();
+    await editor.click("Restore Session");
+    await editor.pictureDrawn("640x480");
+    expect((await editor.save()).scene).toEqual(scene);
+    expect((await editor.preview()).differs(picture)).toBe(0);
+    await editor.load();
+    await editor.openFile(text);
+    await editor.pictureDrawn("640x480");
+    expect((await editor.preview()).differs(picture)).toBe(0);
+  });
 });
 
 describe("the anchor and the angle of a layer (#17)", () => {
