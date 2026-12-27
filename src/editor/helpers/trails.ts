@@ -435,7 +435,7 @@ class Recording {
   tick(): void {
     if (!this.isFollowing) {
       // What records the canvas may only get to work once it is drawn on.
-      this.show();
+      if (!this.trails.isEmpty) this.show();
       return;
     }
     const time = elapsedTime();
