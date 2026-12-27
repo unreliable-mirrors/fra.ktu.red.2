@@ -28,6 +28,7 @@ import { MASK_FROM_SHADER_SETTINGS } from "./shaders/mask_from_shader_settings.t
 import { MASK_TO_SHADER_SETTINGS } from "./shaders/mask_to_shader_settings";
 import { MOIRE_SHADER_SETTINGS } from "./shaders/moire_shader_settings";
 import { MONTECARLO_SHADER_SETTINGS } from "./shaders/montecarlo_shader_settings";
+import { MOVEMENT_EXTRACTION_SHADER_SETTINGS } from "./shaders/movement_extraction_shader_settings";
 import { NEGATIVE_SHADER_SETTINGS } from "./shaders/negative_shader_settings";
 import { ONION_SKIN_SHADER_SETTINGS } from "./shaders/onion_skin_shader_settings";
 import { OUTER_STROKE_SHADER_SETTINGS } from "./shaders/outer_stroke_shader_settings";
@@ -91,6 +92,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   onion_skin: ONION_SKIN_SHADER_SETTINGS,
   strobe: STROBE_SHADER_SETTINGS,
   antialias: ANTIALIAS_SHADER_SETTINGS,
+  movement_extraction: MOVEMENT_EXTRACTION_SHADER_SETTINGS,
   recolour: RECOLOUR_SHADER_SETTINGS,
   palette_recolour: PALETTE_RECOLOUR_SHADER_SETTINGS,
   hnoise: HNOISE_SHADER_SETTINGS,

@@ -1260,6 +1260,41 @@ describe("trails (#59)", () => {
     await editor.pass(1000, 60);
     expect((await editor.preview()).differs(sequence[30]!)).toBe(0);
   });
+
+  inEditorAlone("Movement Extraction shows the same in the preview and in every export, and nothing at first (#7)", async (editor) => {
+    const scene = { ...(await plain(editor, "red", { scale: 0.15, signaledFields: { panX: "scene.elapsedRatio" } })), trailFade: 1 };
+    const movement = parse("shader_movement_extraction").shaders[0];
+    scene.layers[0].shaders = [{ ...movement, id: 91, delay: 10, show: "difference", rest: "black" }];
+    await show(editor, scene);
+    const sequence = await editor.exportSequence();
+    // At step 30 it is at 87, and was at 58 at step 20 and at 29 at step 10.
+    const lit = (picture: Picture) => [85, 58, 29, 4].map((x) => picture.at(x, 64)[0]! > 128);
+    const width = (picture: Picture) => Array.from({ length: 96 }, (_, x) => picture.at(x, 64)[0]!).filter((red) => red > 128).length;
+    expect(lit(sequence[30]!)).toEqual([true, true, false, false]);
+    expect([width(sequence[0]!), width(sequence[9]!)]).toEqual([0, 0]);
+    expect(width(sequence[10]!)).toBeGreaterThan(20);
+
+    for (let i = 0; i < 15; i++) {
+      await editor.page.click("#skip-next");
+      await editor.frames();
+    }
+    // Time stands still, and the comparison stays.
+    await editor.frames(5);
+    const before = await editor.preview();
+    expect(before.differs(sequence[15]!)).toBe(0);
+    const { pictures } = await editor.exportGif();
+    expect(lit(pictures[2]!)).toEqual(lit(sequence[32]!));
+    // It is 19 pixels wide, so more than that means two places. A slow computer can leave some moments out.
+    const widths = (await editor.exportVideo(0.5, 0.7, 0.9, 60)).map(width);
+    expect(Math.max(...widths)).toBeGreaterThan(25);
+    expect((await editor.preview()).differs(before)).toBe(0);
+
+    await editor.stopPlayback();
+    await editor.takeOverClock();
+    await editor.page.click("#play-pause");
+    await editor.pass(1000, 60);
+    expect((await editor.preview()).differs(sequence[30]!)).toBe(0);
+  });
 });
 
 describe("trails under a background with alpha (#90)", () => {

@@ -24,6 +24,7 @@ import {
   MaskToShader,
   MoireShader,
   MontecarloShader,
+  MovementExtractionShader,
   NegativeShader,
   OnionSkinShader,
   OuterStrokeShader,
@@ -149,6 +150,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "antialias":
           shaderState = AntialiasShader.getDefaultState("editorScene");
+          break;
+        case "movement_extraction":
+          shaderState = MovementExtractionShader.getDefaultState("editorScene");
           break;
         case "recolour":
           shaderState = RecolourShader.getDefaultState("editorScene");
