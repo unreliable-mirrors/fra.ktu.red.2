@@ -1,8 +1,6 @@
-import {
-  DataStore,
-  EventDispatcher,
-  type SceneState,
-} from "fra.ktu.red-component";
+import { DataStore, type SceneState } from "fra.ktu.red-component";
+import { type Sprite, VideoSource } from "pixi.js";
+import { FRAME_RATE, getPreview, type Recording } from "./trails";
 import JSZip from "jszip";
 import GIF from "gif.js";
 
@@ -15,7 +13,7 @@ type ExportFormat = "zip" | "mp4" | "gif";
 
 type ExportedFrame = {
   filename: string;
-  content: string;
+  content: Blob;
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -23,7 +21,9 @@ type PixiApp = any;
 
 let activeExport: Promise<void> | null = null;
 
-const FRAME_RATE = 30;
+/** How long a frame waits for a video that doesn't get to its place. */
+const VIDEO_PATIENCE_MS = 2000;
+const RECORDER_PATIENCE_MS = 10_000;
 
 const getSceneExportContext = (
   sceneStateId: string,
@@ -47,99 +47,77 @@ const getSceneExportContext = (
   return { state, application };
 };
 
-const waitForAnimationFrame = (): Promise<void> => {
-  return new Promise((resolve) => {
-    requestAnimationFrame(() => resolve());
-  });
+const setPlaying = (playing: boolean): void =>
+  DataStore.getInstance().setStore("instances.editorScene.playing", playing);
+
+/** Those that the layers show, without the cameras. */
+const getVideos = (): VideoSource[] =>
+  (
+    DataStore.getInstance().getStore("instances.editorScene.layers") as {
+      mainSprite?: Sprite;
+    }[]
+  )
+    .map(({ mainSprite }) => mainSprite?.texture?.source)
+    .filter(
+      (source): source is VideoSource =>
+        source instanceof VideoSource && !source.resource.srcObject,
+    );
+
+/**
+ * Waits until every video shows the frame of the current time. The library seeks at the next tick, and then
+ * plays for a moment, as some browsers only then show the frame.
+ */
+const waitForVideos = async (): Promise<void> => {
+  const isPlaying = DataStore.getInstance().getStore(
+    "instances.editorScene.playing",
+  );
+  const isReady = ({ resource: video }: VideoSource) =>
+    !!video.error ||
+    (!video.seeking &&
+      video.readyState >= video.HAVE_CURRENT_DATA &&
+      (isPlaying || video.paused));
+  const giveUpAt = performance.now() + VIDEO_PATIENCE_MS;
+  // Twice in a row: the first time it may not have begun.
+  for (let ready = 0; ready < 2; ) {
+    const videos = getVideos();
+    if (videos.length === 0) return;
+    ready = videos.every(isReady) ? ready + 1 : 0;
+    if (performance.now() > giveUpAt) {
+      console.warn("[export] a video didn't get to its frame in time");
+      break;
+    }
+    await getPreview().nextTick();
+  }
+  for (const source of getVideos()) source.update();
 };
 
-const waitForMs = (ms: number): Promise<void> => {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
-};
-
-const waitForElapsedTimeLoop = (): Promise<void> => {
-  return new Promise((resolve) => {
-    let sawProgress = false;
-    let previousElapsedTime =
-      (DataStore.getInstance().getStore("instances.editorScene.elapsedTime") as
-        | number
-        | null) ?? 0;
-
-    const observe = () => {
-      const elapsedTime =
-        (DataStore.getInstance().getStore(
-          "instances.editorScene.elapsedTime",
-        ) as number | null) ?? 0;
-
-      if (elapsedTime > 0) {
-        sawProgress = true;
-      }
-
-      if (sawProgress && elapsedTime < previousElapsedTime) {
-        resolve();
-        return;
-      }
-
-      previousElapsedTime = elapsedTime;
-      requestAnimationFrame(observe);
-    };
-
-    requestAnimationFrame(observe);
-  });
-};
-
-const createSceneFrame = (width: number, height: number) => {
-  return {
-    x: 0,
-    y: 0,
-    width,
-    height,
-    copyTo(target: { x: number; y: number; width: number; height: number }) {
-      target.x = this.x;
-      target.y = this.y;
-      target.width = this.width;
-      target.height = this.height;
-
-      return target;
-    },
-  };
-};
-
-const updateExportFrame = async (
+/** Draws the frame at its time over the frames before it, once. */
+const addFrame = async (
   sceneStateId: string,
-  application: PixiApp,
+  recording: Recording,
   frameIndex: number,
 ): Promise<void> => {
-  const elapsedTime = (frameIndex / FRAME_RATE) * 1000;
   DataStore.getInstance().setStore(
     `instances.${sceneStateId}.currentExportFrame`,
     frameIndex + 1,
   );
   DataStore.getInstance().setStore(
     "instances.editorScene.elapsedTime",
-    elapsedTime,
+    (frameIndex / FRAME_RATE) * 1000,
   );
-  application.render();
-  await waitForAnimationFrame();
+  await getPreview().nextTick();
+  // The time jumps here, and a modulator that follows a later one is a tick behind.
+  if (frameIndex === 0) await getPreview().nextTick();
+  await waitForVideos();
+  recording.addFrame();
 };
 
-const captureFrame = async (
-  sceneStateId: string,
-  application: PixiApp,
-  filename: string,
-): Promise<ExportedFrame> => {
-  const { state } = getSceneExportContext(sceneStateId);
-
-  return {
-    filename,
-    content: await application.renderer.extract.base64({
-      target: application.stage,
-      frame: createSceneFrame(state.width, state.height),
-    }),
-  };
-};
+const toPng = (canvas: HTMLCanvasElement): Promise<Blob> =>
+  new Promise((resolve, reject) =>
+    canvas.toBlob((blob) =>
+      blob ? resolve(blob) : reject(new Error("The picture is too large.")),
+    ),
+  );
 
 const downloadUrl = (filename: string, url: string) => {
   const link = document.createElement("a");
@@ -159,10 +137,7 @@ const saveFramesZip = async (
   const zip = new JSZip();
 
   for (const frame of frames) {
-    const base64Content = frame.content.includes(",")
-      ? frame.content.split(",")[1]!
-      : frame.content;
-    zip.file(frame.filename, base64Content, { base64: true });
+    zip.file(frame.filename, frame.content);
   }
 
   const zipBlob = await zip.generateAsync({ type: "blob" });
@@ -206,9 +181,36 @@ const resolveVideoMimeType = (): { mimeType: string; extension: string } => {
   throw new Error("No supported MediaRecorder video format is available.");
 };
 
+const startRecorder = (
+  recorder: MediaRecorder,
+): { started: Promise<void>; stop: () => Promise<void> } => {
+  const failed = new Promise<never>((_, reject) => {
+    recorder.onerror = (event) =>
+      reject((event as ErrorEvent).error ?? new Error("MediaRecorder error"));
+  });
+  const stopped = new Promise<void>((resolve) => {
+    recorder.onstop = () => resolve();
+  });
+  // What is captured before this isn't recorded.
+  const started = new Promise<void>((resolve) => {
+    recorder.onstart = () => resolve();
+    // A browser that never says so shouldn't keep the export waiting.
+    setTimeout(resolve, RECORDER_PATIENCE_MS);
+  });
+  recorder.start();
+  return {
+    started: Promise.race([started, failed]),
+    stop: () => {
+      if (recorder.state !== "inactive") recorder.stop();
+      return Promise.race([stopped, failed]);
+    },
+  };
+};
+
 const saveVideo = async (
   sceneStateId: string,
   application: PixiApp,
+  recording: Recording,
 ): Promise<void> => {
   const { state } = getSceneExportContext(sceneStateId);
   const canvas = application.canvas as HTMLCanvasElement;
@@ -221,44 +223,36 @@ const saveVideo = async (
   const { mimeType, extension } = resolveVideoMimeType();
   const videoBitsPerSecond = calcVideoBitrate(state.width, state.height);
   const chunks: Blob[] = [];
-
-  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond });
-  recorder.ondataavailable = (event) => {
-    if (event.data.size > 0) {
-      chunks.push(event.data);
-      console.log(
-        `[export] ${sceneStateId} captured video chunk, size: ${event.data.size} bytes`,
-      );
-    }
-  };
-
-  const stopped = new Promise<void>((resolve, reject) => {
-    recorder.onstop = () => resolve();
-    recorder.onerror = (event) =>
-      reject((event as ErrorEvent).error ?? new Error("MediaRecorder error"));
-  });
-
-  DataStore.getInstance().setStore("instances.editorScene.playing", false);
-  EventDispatcher.getInstance().dispatchEvent(
-    "actions.editorScene",
-    "resetTime",
-    0,
-  );
-
-  await waitForMs(100);
-
-  recorder.start();
-  DataStore.getInstance().setStore("instances.editorScene.playing", true);
+  const options = { mimeType, videoBitsPerSecond };
 
   try {
-    await waitForElapsedTimeLoop();
+    await addFrame(sceneStateId, recording, 0);
+
+    // The first recorder of a visit can take seconds until it records, the next ones hardly any time.
+    // What it needs would be in the video, as its first frame standing still.
+    const first = startRecorder(new MediaRecorder(stream, options));
+    await first.started;
+    await first.stop();
+
+    const recorder = new MediaRecorder(stream, options);
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) {
+        chunks.push(event.data);
+        console.log(
+          `[export] ${sceneStateId} captured video chunk, size: ${event.data.size} bytes`,
+        );
+      }
+    };
+    const { started, stop } = startRecorder(recorder);
+    await started;
+    const finished = recording.followScene();
+    setPlaying(true);
+    await finished;
     console.log(`[export] ${sceneStateId} video loop finished`);
+    await stop();
   } finally {
-    recorder.stop();
     stream.getTracks().forEach((track) => track.stop());
   }
-
-  await stopped;
 
   const videoBlob = new Blob(chunks, { type: mimeType });
   const url = URL.createObjectURL(videoBlob);
@@ -272,6 +266,7 @@ const saveVideo = async (
 const saveGif = async (
   sceneStateId: string,
   application: PixiApp,
+  recording: Recording,
   totalFrames: number,
 ): Promise<void> => {
   const { state } = getSceneExportContext(sceneStateId);
@@ -286,7 +281,7 @@ const saveGif = async (
   });
 
   for (let frameIndex = 0; frameIndex < totalFrames; frameIndex++) {
-    await updateExportFrame(sceneStateId, application, frameIndex);
+    await addFrame(sceneStateId, recording, frameIndex);
     gif.addFrame(canvas, {
       copy: true,
       delay: 1000 / FRAME_RATE,
@@ -294,7 +289,6 @@ const saveGif = async (
     console.log(
       `[export] ${sceneStateId} gif frame ${frameIndex + 1}/${totalFrames} finished`,
     );
-    await waitForMs(500);
   }
 
   const gifBlob = await new Promise<Blob>((resolve, reject) => {
@@ -331,16 +325,10 @@ const runExport = async (
         | null) ?? 0;
     const totalFrames = Math.max(1, Math.round(state.duration * FRAME_RATE));
 
-    if (format !== "mp4") {
-      DataStore.getInstance().setStore("instances.editorScene.playing", false);
-    }
+    setPlaying(false);
     DataStore.getInstance().setStore(
       `instances.${sceneStateId}.exporting`,
       true,
-    );
-    DataStore.getInstance().setStore(
-      `instances.${sceneStateId}.exportNext`,
-      false,
     );
     DataStore.getInstance().setStore(
       `instances.${sceneStateId}.exportFormat`,
@@ -351,51 +339,48 @@ const runExport = async (
       0,
     );
 
+    // Every export begins without trails and builds them up. Those of the preview wait.
+    const recording = getPreview().startRecording();
     try {
       if (format === "mp4") {
-        await saveVideo(sceneStateId, application);
+        await saveVideo(sceneStateId, application, recording);
       } else if (format === "gif") {
-        await saveGif(sceneStateId, application, totalFrames);
+        await saveGif(sceneStateId, application, recording, totalFrames);
       } else {
         const frames: ExportedFrame[] = [];
         for (let frameIndex = 0; frameIndex < totalFrames; frameIndex++) {
-          await updateExportFrame(sceneStateId, application, frameIndex);
-          frames.push(
-            await captureFrame(
-              sceneStateId,
-              application,
-              `frame_${(frameIndex + 1).toString().padStart(4, "0")}.png`,
-            ),
-          );
+          await addFrame(sceneStateId, recording, frameIndex);
+          frames.push({
+            filename: `frame_${(frameIndex + 1).toString().padStart(4, "0")}.png`,
+            content: await toPng(recording.toCanvas()),
+          });
           console.log(
             `[export] ${sceneStateId} zip frame ${frameIndex + 1}/${totalFrames} finished`,
           );
-          await waitForMs(500);
         }
         await saveFramesZip(sceneStateId, frames);
       }
     } finally {
+      setPlaying(false);
+      DataStore.getInstance().setStore(
+        "instances.editorScene.elapsedTime",
+        previousElapsedTime,
+      );
+      // The viewer takes the time over at the next tick, and would play on from the end of the export without it.
+      await getPreview().nextTick();
+      setPlaying(previousPlaying);
+      // So that the trails of the preview get nothing that only the export was to show.
+      await getPreview().nextTick();
+      await waitForVideos();
+      recording.end();
       DataStore.getInstance().setStore(
         `instances.${sceneStateId}.exporting`,
-        false,
-      );
-      DataStore.getInstance().setStore(
-        `instances.${sceneStateId}.exportNext`,
         false,
       );
       DataStore.getInstance().setStore(
         `instances.${sceneStateId}.currentExportFrame`,
         0,
       );
-      DataStore.getInstance().setStore(
-        "instances.editorScene.elapsedTime",
-        previousElapsedTime,
-      );
-      DataStore.getInstance().setStore(
-        "instances.editorScene.playing",
-        previousPlaying,
-      );
-      application.render();
       activeExport = null;
     }
   })();
@@ -403,31 +388,16 @@ const runExport = async (
   return activeExport;
 };
 
+/** What the preview shows, with its trails, and without changing it. */
 export const exportFrame = async (sceneStateId: string): Promise<void> => {
-  const { state, application } = getSceneExportContext(sceneStateId);
-  const previousExportNext = DataStore.getInstance().getStore(
-    `instances.${sceneStateId}.exportNext`,
-  ) as boolean | undefined;
-
-  DataStore.getInstance().setStore(
-    `instances.${sceneStateId}.exportNext`,
-    false,
-  );
-
+  const { state } = getSceneExportContext(sceneStateId);
+  const url = URL.createObjectURL(await toPng(getPreview().toCanvas()));
   try {
-    const frame = await captureFrame(
-      sceneStateId,
-      application,
-      `${state.name}.png`,
-    );
-    downloadUrl(frame.filename, frame.content);
-    console.log(`[export] ${sceneStateId} single frame finished`);
+    downloadUrl(`${state.name}.png`, url);
   } finally {
-    DataStore.getInstance().setStore(
-      `instances.${sceneStateId}.exportNext`,
-      previousExportNext ?? false,
-    );
+    URL.revokeObjectURL(url);
   }
+  console.log(`[export] ${sceneStateId} single frame finished`);
 };
 
 export const exportSequence = async (

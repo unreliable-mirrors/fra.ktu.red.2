@@ -9,6 +9,7 @@ import { SceneState } from "fra.ktu.red-component";
 import { startAutosaveSession } from "../helpers/autosave";
 import { touchThingsById } from "../helpers/active_helper";
 import { showEmulatorsOf } from "../helpers/emulators";
+import { clearTrails } from "../helpers/trails";
 
 export class NewStateCommand implements ICommand {
   historyLabel = "NewStateCommand";
@@ -41,6 +42,7 @@ export class NewStateCommand implements ICommand {
     // First, so that nothing of the new scene is drawn with the emulators of the old one.
     showEmulatorsOf(scene);
     DataStore.getInstance().setStore("editorScene", scene);
+    clearTrails();
   }
   revert(): void {}
 }

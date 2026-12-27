@@ -3,6 +3,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import JSZip from "jszip";
 import puppeteer, { type Browser, type BrowserContext, type ElementHandle, type Page } from "puppeteer-core";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -121,6 +122,8 @@ export type Picture = {
   colours(): number;
   /** The share of pixels that differ by more than rounding. */
   differs(other: Picture): number;
+  /** The same with the colour and alpha as the file has them, not over black. */
+  raw(x: number, y: number): number[];
 };
 
 export class Editor {
@@ -389,30 +392,153 @@ export class Editor {
     );
   }
 
-  async exportFrame(): Promise<Picture & { name: string }> {
+  /** Waits until the overlay of an export is gone, and the preview goes on. */
+  async exportEnded() {
+    await this.page.waitForSelector(".export-overlay:not(.hidden)", { hidden: true });
+    await this.frames();
+  }
+
+  async exportSequence(): Promise<Picture[]> {
+    const { content } = await this.download(() => this.click("Export Sequence"));
+    await this.exportEnded();
+    const files = Object.values((await JSZip.loadAsync(content)).files).sort((a, b) => (a.name < b.name ? -1 : 1));
+    const pictures: Picture[] = [];
+    for (const file of files) pictures.push(await this.pixels("data:image/png;base64," + (await file.async("base64"))));
+    return pictures;
+  }
+
+  /** The first, middle and last frame, and how many there are. */
+  async exportGif(): Promise<{ count: number; pictures: Picture[] }> {
+    const { content } = await this.download(() => this.click("Export GIF"));
+    await this.exportEnded();
+    const { count, urls } = await this.page.evaluate(async (base64) => {
+      const data = await (await fetch("data:image/gif;base64," + base64)).arrayBuffer();
+      const decoder = new (window as any).ImageDecoder({ data, type: "image/gif" });
+      await Promise.all([decoder.completed, decoder.tracks.ready]);
+      const count: number = decoder.tracks.selectedTrack.frameCount;
+      const urls: string[] = [];
+      for (const frameIndex of [0, count >> 1, count - 1]) {
+        const { image } = await decoder.decode({ frameIndex });
+        const canvas = document.createElement("canvas");
+        canvas.width = image.displayWidth;
+        canvas.height = image.displayHeight;
+        canvas.getContext("2d")!.drawImage(image, 0, 0);
+        urls.push(canvas.toDataURL());
+      }
+      return { count, urls };
+    }, content.toString("base64"));
+    const pictures: Picture[] = [];
+    for (const url of urls) pictures.push(await this.pixels(url));
+    return { count, pictures };
+  }
+
+  /** The video as the browser plays it, at these times in seconds. */
+  async exportVideo(...times: number[]): Promise<Picture[]> {
+    const { name, content } = await this.download(() => this.click("Export Video"));
+    await this.exportEnded();
+    const type = name.endsWith(".mp4") ? "video/mp4" : "video/webm";
+    const urls = await this.page.evaluate(
+      async (base64, type, times) => {
+        const video = document.createElement("video");
+        video.muted = true;
+        video.src = URL.createObjectURL(await (await fetch(`data:${type};base64,${base64}`)).blob());
+        await new Promise((resolve, reject) => {
+          video.oncanplaythrough = resolve;
+          video.onerror = () => reject(new Error("The video can't be played."));
+        });
+        const urls: string[] = [];
+        for (const time of times) {
+          await new Promise((resolve) => {
+            video.onseeked = resolve;
+            video.currentTime = time;
+          });
+          const canvas = document.createElement("canvas");
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          canvas.getContext("2d")!.drawImage(video, 0, 0);
+          urls.push(canvas.toDataURL());
+        }
+        return urls;
+      },
+      content.toString("base64"),
+      type,
+      times,
+    );
+    const pictures: Picture[] = [];
+    for (const url of urls) pictures.push(await this.pixels(url));
+    return pictures;
+  }
+
+  /** From now on frames are drawn only by `pass`. */
+  async takeOverClock() {
+    await this.page.evaluate(() => {
+      let now = 0;
+      let waiting: FrameRequestCallback[] = [];
+      window.requestAnimationFrame = (callback) => waiting.push(callback);
+      (window as any).waiting = () => waiting;
+      (window as any).pass = (ms: number) => {
+        now = Math.max(now || performance.now(), now) + ms;
+        for (const callback of waiting.splice(0)) callback(now);
+      };
+    });
+    // The last one that the browser was asked for.
+    await this.page.waitForFunction(() => (window as any).waiting().length > 0, { polling: 50 });
+    await this.pass(1, 1);
+  }
+
+  /** So much time, on a screen that shows so many frames per second. */
+  async pass(ms: number, framesPerSecond: number) {
+    await this.page.evaluate(
+      (ms, count) => {
+        for (let i = 0; i < count; i++) (window as any).pass(ms / count);
+      },
+      ms,
+      Math.round((ms * framesPerSecond) / 1000) || 1,
+    );
+  }
+
+  /** With `seen`: what the preview showed at the click, as half-transparent parts build up all the time. */
+  async exportFrame(): Promise<Picture & { name: string; seen: Picture }> {
+    await this.page.$eval("export-frame-button button", (button) =>
+      button.addEventListener(
+        "click",
+        () => ((window as any).seen = document.querySelector<HTMLCanvasElement>(".red-viewer canvas")!.toDataURL()),
+        { once: true, capture: true },
+      ),
+    );
     const { name, content } = await this.download(() => this.click("Export Frame"));
-    return { name, ...(await this.pixels("data:image/png;base64," + content.toString("base64"))) };
+    const seen = await this.pixels(await this.page.evaluate(() => (window as any).seen));
+    return { name, seen, ...(await this.pixels("data:image/png;base64," + content.toString("base64"))) };
   }
 
   /** The colours over black, as the preview is black where an exported picture is transparent. */
   private async pixels(dataUrl: string): Promise<Picture> {
-    const { width, height, base64 } = await this.page.evaluate(async (dataUrl) => {
+    const { width, height, base64, base64Raw } = await this.page.evaluate(async (dataUrl) => {
       const bitmap = await createImageBitmap(await (await fetch(dataUrl)).blob());
       const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       const context = canvas.getContext("2d")!;
       context.fillRect(0, 0, bitmap.width, bitmap.height);
       context.drawImage(bitmap, 0, 0);
-      const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
-      let text = "";
-      for (let i = 0; i < data.length; i += 8192) text += String.fromCharCode(...data.subarray(i, i + 8192));
-      return { width: bitmap.width, height: bitmap.height, base64: btoa(text) };
+      const encode = ({ data }: ImageData) => {
+        let text = "";
+        for (let i = 0; i < data.length; i += 8192) text += String.fromCharCode(...data.subarray(i, i + 8192));
+        return btoa(text);
+      };
+      const base64 = encode(context.getImageData(0, 0, bitmap.width, bitmap.height));
+      context.clearRect(0, 0, bitmap.width, bitmap.height);
+      context.drawImage(bitmap, 0, 0);
+      const base64Raw = encode(context.getImageData(0, 0, bitmap.width, bitmap.height));
+      return { width: bitmap.width, height: bitmap.height, base64, base64Raw };
     }, dataUrl);
     const data = Buffer.from(base64, "base64");
-    const at = (x: number, y: number) => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
+    const dataRaw = Buffer.from(base64Raw, "base64");
+    const read = (data: Buffer, x: number, y: number) => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
+    const at = (x: number, y: number) => read(data, x, y);
     return {
       width,
       height,
       at,
+      raw: (x, y) => read(dataRaw, x, y),
       colours: () => new Set(new Uint32Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.length))).size,
       differs(other) {
         let count = 0;

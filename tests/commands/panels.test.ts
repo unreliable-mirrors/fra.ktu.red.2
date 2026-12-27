@@ -99,3 +99,8 @@ describe("the menu of cameras (#27)", () => {
     expect(menu()).toEqual(["Default camera", "Chosen camera"]);
   });
 });
+
+test("the editor and the library use the same pixi.js", async () => {
+  const lock = await Bun.file(`${import.meta.dir}/../../bun.lock`).text();
+  expect(lock.match(/"pixi\.js@[^"]+"/g)).toHaveLength(1);
+});

@@ -41,6 +41,9 @@ the missing file. The others stand for files that people have, so they are never
 `package.json` pins one exact version of the library. After a new one is published, raise it with
 `bun add --exact fra.ktu.red-component@<version>`.
 
+`pixi.js` is pinned too, as the editor draws the preview and the exports itself (`src/editor/helpers/trails.ts`). It has
+to be the version that the library gets, or the site has two that don't know each other: `bun run test` checks that.
+
 To try a change before publishing it, with both repos side by side:
 
 ```sh

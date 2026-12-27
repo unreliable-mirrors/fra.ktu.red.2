@@ -8,6 +8,7 @@ import {
   IconStop,
 } from "../../../../ktu/helpers/icons";
 import { TimeRendererComponent } from "./time_renderer";
+import { clearTrails } from "../../../helpers/trails";
 import { keyboardShortcuts } from "../../../../ktu/helpers/keyboard_shortcuts";
 
 class PlaybackControls extends KTUComponent {
@@ -93,6 +94,9 @@ class PlaybackControls extends KTUComponent {
           </button>
           <TimeRendererComponent binding="instances.editorScene.elapsedTime" />
         </div>
+        <button id="clear-trails" onclick={() => clearTrails()}>
+          Clear trails
+        </button>
       </div>
     );
   }

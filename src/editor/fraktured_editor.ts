@@ -13,6 +13,7 @@ import { LoadFileCommand } from "./commands/load_file_command";
 import { ActivateThingCommand } from "./commands/activate_thing_command";
 import { SetLayerFieldCommand } from "./commands/layers/set_layer_field_command";
 import { startAutosave } from "./helpers/autosave";
+import { startPreview } from "./helpers/trails";
 import { keyboardShortcuts } from "../ktu/helpers/keyboard_shortcuts";
 
 export class FrakturedEditor {
@@ -44,6 +45,7 @@ export class FrakturedEditor {
     this.canvasContainer.style.width = state.width + "px";
     this.canvasContainer.style.height = state.height + "px";
 
+    startPreview();
     this.canvasContainer.appendChild(
       RedViewerComponent({
         sceneState: "editorScene",

@@ -12,6 +12,7 @@
         "fra.ktu.red-component": "0.1.0-alpha.55",
         "gif.js": "^0.2.0",
         "jszip": "^3.10.1",
+        "pixi.js": "8.24.0",
       },
       "devDependencies": {
         "@happy-dom/global-registrator": "21.0.4",

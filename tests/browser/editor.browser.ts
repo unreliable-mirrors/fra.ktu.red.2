@@ -32,12 +32,6 @@ function inEditor(name: string, run: (editor: Editor) => Promise<void>) {
 /** Noise comes out differently for a few pixels, as its coordinates are rounded differently. */
 const SAME = 0.005;
 
-/**
- * What these put over the whole scene shows differently in the preview: see the known bugs at the end.
- * It depends on which picture loads first.
- */
-const PREVIEW_DIFFERS = ["shader_mask_from", "shader_mask_to"];
-
 describe("saved files", () => {
   test("there is one for each shader and modulator of the library", () => {
     const types = (prefix: string) => names.filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length));
@@ -60,12 +54,12 @@ describe("saved files", () => {
       await editor.picturesDrawn(scene);
       await editor.stopPlayback();
 
-      const preview = await editor.preview();
       const exported = await editor.exportFrame();
+      const preview = exported.seen;
       expect(exported.name).toBe(`${scene.name}.png`);
       expect([exported.width, exported.height]).toEqual([scene.width, scene.height]);
       expect([preview.width, preview.height]).toEqual([scene.width, scene.height]);
-      if (!PREVIEW_DIFFERS.includes(name)) expect(preview.differs(exported)).toBeLessThan(SAME);
+      expect(preview.differs(exported)).toBeLessThan(SAME);
 
       const saved = await editor.save();
       expect(saved.name).toBe(`${scene.name}.red`);
@@ -235,27 +229,6 @@ describe("working", () => {
     expect((await editor.save()).scene).toEqual(scene);
   });
 });
-
-/**
- * A bug that is known and not fixed yet: `observe` gives what it `does`, where it `should` give something else.
- * When the bug is fixed the test fails, and asks to be made an ordinary one.
- */
-function knownBug<T>(name: string, { should, does }: { should: T; does: T }, observe: (editor: Editor) => Promise<T>) {
-  test.concurrent(
-    `known bug: ${name}`,
-    async () => {
-      const editor = await Editor.open();
-      try {
-        const seen = await observe(editor);
-        if (Bun.deepEquals(seen, should)) throw new Error("This bug is fixed: make this an ordinary test, with inEditor.");
-        expect<unknown>(seen).toEqual(does);
-      } finally {
-        await editor.close();
-      }
-    },
-    120_000,
-  );
-}
 
 const SCENE_SIGNALS = ["width", "height", "mouseX", "mouseY", "elapsedTime", "elapsedRatio"].map((name) => `scene.${name}`);
 
@@ -806,25 +779,299 @@ describe("the camera of a layer (#27)", () => {
   }
 });
 
-describe("other bugs", () => {
-  // The preview is not cleared between frames, so what is half transparent adds up until it is opaque. The export starts empty.
-  knownBug("Luma Key on the whole scene looks different in the export", { should: "same", does: "different" }, async (editor) => {
+describe("trails (#59)", () => {
+  /** A picture of one colour, by itself on a scene without a background. */
+  async function plain(editor: Editor, colour: string, settings: object = {}): Promise<Scene> {
+    const url = await editor.page.evaluate((colour) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 40;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = colour;
+      context.fillRect(0, 0, 40, 40);
+      return canvas.toDataURL();
+    }, colour);
+    const scene = parse("picture");
+    const picture = { ...scene.layers[1], scale: 0.5, imageHash: "plain", ...settings };
+    return { ...scene, layers: [picture], assets: { plain: url }, duration: 1.1 };
+  }
+  const FAINT = "rgba(255, 255, 255, 0.05)";
+  type Place = readonly [number, number];
+  const CENTRE: Place = [48, 64];
+  const LEFT: Place = [24, 64];
+  const RIGHT: Place = [72, 64];
+  const ABOVE: Place = [48, 10];
+  const clearTrails = (editor: Editor) => editor.click("Clear trails", "#file-info-panel");
+  const movePicture = async (editor: Editor, x: string, field = "panX") => {
+    await editor.page.click("layer-item .title");
+    await editor.set("layers-panel", field, x);
+    // More than one step, so that it surely stays.
+    await Bun.sleep(100);
+    await editor.frames();
+  };
+  const trailOf = async (editor: Editor) => {
+    await show(editor, await plain(editor, "red", { panX: 0.25 }));
+    await Bun.sleep(100);
+    await movePicture(editor, "0.75");
+  };
+
+  inEditor("half-transparent parts build up as fast on every screen as in a sequence, a GIF and a video", async (editor) => {
+    const scene = await plain(editor, FAINT);
+    await show(editor, scene);
+    const sequence = await editor.exportSequence();
+    expect(sequence).toHaveLength(33);
+    const levels = sequence.map((picture) => picture.at(...CENTRE)[0]!);
+    expect(levels[0]).toBeWithin(12, 15);
+    expect(levels[30]).toBeWithin(190, 215);
+    for (let i = 1; i < levels.length; i++) expect(levels[i]!).toBeGreaterThan(levels[i - 1]!);
+
+    const { count, pictures } = await editor.exportGif();
+    expect(count).toBe(33);
+    [0, 16, 32].forEach((frame, i) => expect(Math.abs(pictures[i]!.at(...CENTRE)[0]! - levels[frame]!)).toBeLessThan(8));
+
+    // It is recorded while it plays, and compressed. A frame more or less is 13 at the start and 3 at the end.
+    const [start, middle, end] = await editor.exportVideo(0, 0.5, 1);
+    expect(start!.at(...CENTRE)[0]!).toBeLessThan(levels[4]!);
+    expect(middle!.at(...CENTRE)[0]!).toBeWithin(levels[9]!, levels[21]!);
+    expect(end!.at(...CENTRE)[0]!).toBeWithin(levels[24]!, levels[32]! + 6);
+
+    await editor.takeOverClock();
+    for (const framesPerSecond of [15, 24, 30, 60, 75, 144]) {
+      await clearTrails(editor);
+      await editor.pass(1, 1);
+      expect((await editor.preview()).at(...CENTRE)[0]!).toBe(levels[0]!);
+      await editor.pass(1000, framesPerSecond);
+      const seen = (await editor.preview()).at(...CENTRE)[0]!;
+      expect([framesPerSecond, Math.abs(seen - levels[30]!) <= 1]).toEqual([framesPerSecond, true]);
+    }
+  });
+
+  inEditor("a moving picture leaves the same trail in the preview as in a sequence", async (editor) => {
+    const scene = await plain(editor, "rgba(255, 128, 0, 0.3)", { signaledFields: { panX: "scene.elapsedRatio" } });
+    await show(editor, scene);
+    const sequence = await editor.exportSequence();
+    await editor.takeOverClock();
+    await clearTrails(editor);
+    await editor.pass(1, 1);
+    await editor.page.click("#play-pause");
+    await editor.pass(1000, 60);
+    expect((await editor.preview()).differs(sequence[30]!)).toBe(0);
+  });
+
+  inEditor("the preview shows an edit in the next frame, between two steps too", async (editor) => {
+    await show(editor, await plain(editor, "red", { panX: 0.25 }));
+    await editor.takeOverClock();
+    await clearTrails(editor);
+    await editor.pass(1, 1);
+    await editor.page.click("layer-item .title");
+    // Each within a step: only the newest is there.
+    for (const [x, seen, gone] of [["0.75", RIGHT, LEFT], ["0.25", LEFT, RIGHT]] as const) {
+      await editor.set("layers-panel", "panX", x);
+      await editor.pass(5, 200);
+      const picture = await editor.preview();
+      expect(picture.at(...seen)).toEqual([255, 0, 0, 255]);
+      expect(picture.at(...gone)).toEqual([0, 0, 0, 255]);
+    }
+  });
+
+  inEditor("a moved picture leaves a trail, also after undo, and Export Frame has it", async (editor) => {
+    await trailOf(editor);
+    const trail = await editor.preview();
+    for (const place of [LEFT, RIGHT]) expect(trail.at(...place)).toEqual([255, 0, 0, 255]);
+    const exported = await editor.exportFrame();
+    expect(exported.differs(trail)).toBe(0);
+    expect(exported.raw(...ABOVE)).toEqual([0, 0, 0, 0]);
+    expect((await editor.preview()).differs(trail)).toBe(0);
+    await editor.click("Undo");
+    await editor.frames();
+    expect((await editor.preview()).differs(trail)).toBe(0);
+  });
+
+  inEditor("Luma Key on the whole scene looks the same in the export", async (editor) => {
     const scene = parse("shader_luma_key");
     // What the layer's own key leaves is too dark for the one on the scene to change.
     scene.layers[1].shaders = [];
-    const preview = await show(editor, scene);
-    return preview.differs(await editor.exportFrame()) < SAME ? "same" : "different";
+    await show(editor, scene);
+    const exported = await editor.exportFrame();
+    expect(exported.seen.differs(exported)).toBeLessThan(SAME);
   });
 
-  // The same cause: the preview keeps the trail.
-  knownBug("without a background a moved picture leaves a trail that the export lacks", { should: "same", does: "trail" }, async (editor) => {
-    const scene = parse("picture");
-    scene.layers.shift();
-    scene.layers[0].scale = 0.4;
+  inEditor("a half-transparent picture keeps its colour in the export", async (editor) => {
+    await show(editor, await plain(editor, "rgba(255, 128, 0, 0.5)"));
+    const [first, second] = await editor.exportSequence();
+    const near = (seen: number[], wanted: number[]) =>
+      seen.forEach((value, i) => expect(Math.abs(value - wanted[i]!)).toBeLessThanOrEqual(2));
+    near(first!.raw(...CENTRE), [255, 128, 0, 128]);
+    near(second!.raw(...CENTRE), [255, 128, 0, 192]);
+    expect(first!.raw(...ABOVE)).toEqual([0, 0, 0, 0]);
+  });
+
+  inEditor("a sequence starts clean, builds up a trail, and leaves the preview as it was", async (editor) => {
+    const scene = await plain(editor, "red", { panX: 0.25 });
     await show(editor, scene);
-    await editor.page.click("layer-item .title");
-    await editor.set("layers-panel", "panX", "0.9");
+    await Bun.sleep(100);
+    // Something only the preview has: above.
+    await movePicture(editor, "0.05", "panY");
+    await movePicture(editor, "0.5", "panY");
+    await editor.choose("layers-panel", "panX", "scene.elapsedRatio");
+    for (let i = 0; i < 10; i++) await editor.page.click("#skip-next");
+    await Bun.sleep(100);
+    const before = await editor.preview();
+    expect(before.at(24, 6)).toEqual([255, 0, 0, 255]);
+    const time = () => editor.page.$eval("time-renderer", (time) => time.textContent);
+    const timeBefore = await time();
+
+    const sequence = await editor.exportSequence();
+    expect(sequence[0]!.at(4, 64)).toEqual([255, 0, 0, 255]);
+    expect(sequence[0]!.at(60, 64)).toEqual([0, 0, 0, 255]);
+    const last = sequence.at(-1)!;
+    for (const x of [4, 48, 90]) expect(last.at(x, 64)).toEqual([255, 0, 0, 255]);
+    expect(last.at(24, 6)).toEqual([0, 0, 0, 255]);
+
+    expect((await editor.preview()).differs(before)).toBe(0);
+    expect(await time()).toBe(timeBefore);
+  });
+
+  inEditor("after an export that failed, the preview goes on from where it was", async (editor) => {
+    await editor.openFile(JSON.stringify({ ...(await plain(editor, "red", { panX: 0.25 })), duration: 60 }));
+    await editor.pictureDrawn("40x40");
+    await editor.page.evaluate(() => {
+      const original = HTMLCanvasElement.prototype.toBlob;
+      let count = 0;
+      HTMLCanvasElement.prototype.toBlob = function (callback) {
+        if (++count === 60) callback(null);
+        else original.call(this, callback);
+      };
+    });
+    await movePicture(editor, "0.75");
+    // As a number of seconds.
+    const time = () => editor.page.$eval("time-renderer", (time) => parseFloat(time.textContent!));
+    const before = await time();
+    await editor.click("Export Sequence");
+    await editor.page.waitForSelector(".export-overlay:not(.hidden)");
+    await editor.exportEnded();
+    expect(editor.errors.splice(0)).toEqual([expect.stringContaining("The picture is too large.")]);
+    const picture = await editor.preview();
+    for (const place of [LEFT, RIGHT]) expect(picture.at(...place)).toEqual([255, 0, 0, 255]);
+    // It plays on from the time before the export, not from the 2 seconds where that stopped.
+    const after = await time();
+    expect(after - before).toBeWithin(0, 1.2);
+    await Bun.sleep(300);
+    expect(await time()).toBeGreaterThan(after);
+  });
+
+  // Frame n of the clip is a grey that is 5 / 219 * 255 lighter than the one before.
+  inEditor("each frame of a sequence has the video at its time, and the preview goes on", async (editor) => {
+    const clip = "data:video/webm;base64," + readFileSync(`${FIXTURES}/clip.webm`).toString("base64");
+    const scene = parse("picture");
+    Object.assign(scene.layers[1], { fillCanvas: true, imageHash: "clip" });
+    await editor.openFile(JSON.stringify({ ...scene, assets: { clip }, duration: 1.2 }));
+    while ((await editor.preview()).at(...CENTRE)[0]! < 40) await editor.frames();
+    const sequence = await editor.exportSequence();
+    expect(sequence).toHaveLength(36);
+    const frames = sequence.map((picture) => picture.at(...CENTRE)[0]! / 5.82);
+    // Browsers place a time that is just between two frames in one or the other.
+    frames.forEach((frame, i) => expect(Math.abs(frame - i)).toBeLessThan(1.6));
+    const first = await editor.preview();
+    await Bun.sleep(300);
+    expect((await editor.preview()).differs(first)).toBeGreaterThan(0.5);
+  });
+
+  inEditor("a background turns trails off", async (editor) => {
+    const scene = await plain(editor, "red", { panX: 0.25 });
+    scene.layers.unshift(parse("picture").layers[0]);
+    await show(editor, scene);
+    await Bun.sleep(100);
+    await movePicture(editor, "0.75");
+    const picture = await editor.preview();
+    expect(picture.at(...RIGHT)).toEqual([255, 0, 0, 255]);
+    expect(picture.at(...LEFT)).toEqual([0, 0, 0, 255]);
+  });
+
+  inEditor("New File, Open File and Restore Session wipe the canvas, also in the same size", async (editor) => {
+    const empty = { ...parse("picture"), name: "empty", layers: [], assets: {} };
+    const isWiped = async () => {
+      await editor.frames();
+      expect((await editor.preview()).colours()).toBe(1);
+      expect((await editor.exportFrame()).raw(...LEFT)).toEqual([0, 0, 0, 0]);
+    };
+    await trailOf(editor);
+    await editor.openFile(JSON.stringify(empty));
+    await isWiped();
+
+    // An edited scene without a layer, to restore.
+    await editor.setInfo("Name", "restored");
+    await trailOf(editor);
+    await editor.page.waitForSelector(".restore-session-row button");
+    await editor.click("Restore Session");
+    await editor.click("Continue", "history-panel");
+    await editor.page.waitForFunction(() => document.querySelector<HTMLInputElement>("#file-info-panel input")?.value === "restored");
+    await isWiped();
+
+    const scene = await plain(editor, "red");
+    await show(editor, { ...scene, width: 604, height: 1072 });
+    await editor.newFile();
     await editor.frames();
-    return (await editor.preview()).differs(await editor.exportFrame()) === 0 ? "same" : "trail";
+    await editor.page.click("layer-item .title");
+    await editor.page.keyboard.press("Delete");
+    await editor.frames();
+    expect((await editor.preview()).colours()).toBe(1);
+  });
+
+  inEditor("Clear trails wipes them, and is no edit", async (editor) => {
+    await trailOf(editor);
+    const history = await editor.history();
+    const { scene } = await editor.save();
+    await clearTrails(editor);
+    await editor.frames();
+    const picture = await editor.preview();
+    expect(picture.at(...LEFT)).toEqual([0, 0, 0, 255]);
+    expect(picture.at(...RIGHT)).toEqual([255, 0, 0, 255]);
+    expect(await editor.history()).toEqual(history);
+    expect((await editor.save()).scene).toEqual(scene);
+  });
+
+  inEditor("another size of the scene hides trails, and the old size shows them again", async (editor) => {
+    await trailOf(editor);
+    await editor.setInfo("Width", 9);
+    await editor.frames();
+    expect((await editor.preview()).width).toBe(9);
+    await editor.setInfo("Width", 96);
+    await editor.setInfo("Height", 200);
+    await editor.frames();
+    const picture = await editor.preview();
+    expect([picture.width, picture.height]).toEqual([96, 200]);
+    for (const place of [LEFT, RIGHT]) expect(picture.at(...place)).toEqual([255, 0, 0, 255]);
+    const exported = await editor.exportFrame();
+    expect([exported.width, exported.height]).toEqual([96, 200]);
+    expect(exported.differs(picture)).toBe(0);
+  });
+
+  inEditor("the frame around a selected layer is on the canvas only, and leaves no trail", async (editor) => {
+    await show(editor, await plain(editor, "blue", { panX: 0.25, boundingBox: true }));
+    await Bun.sleep(100);
+    // The picture is 64 by 64 here.
+    const edge = [24, 32] as const;
+    expect((await editor.preview()).at(...edge)).toEqual([255, 0, 0, 255]);
+    expect((await editor.exportFrame()).at(...edge)).not.toEqual([255, 0, 0, 255]);
+    await movePicture(editor, "0.75");
+    expect((await editor.preview()).at(...edge)[0]).toBe(0);
+    expect((await editor.exportSequence())[3]!.at(72, 32)[0]).toBe(0);
+  });
+
+  inEditor("a layer can be selected and dragged on the canvas, at once and with a trail", async (editor) => {
+    await show(editor, await plain(editor, "red", { panX: 0.25 }));
+    await Bun.sleep(100);
+    const box = (await (await editor.page.$(".red-viewer canvas"))!.boundingBox())!;
+    const { mouse } = editor.page;
+    await mouse.move(box.x + LEFT[0], box.y + LEFT[1]);
+    await mouse.down();
+    await editor.page.waitForSelector("layer-item .settings");
+    await mouse.move(box.x + RIGHT[0], box.y + RIGHT[1], { steps: 3 });
+    await mouse.up();
+    await editor.frames();
+    const { panX } = (await editor.save()).scene.layers[0];
+    expect(panX).toBeCloseTo(0.75, 1);
+    const picture = await editor.preview();
+    for (const place of [LEFT, RIGHT]) expect(picture.at(...place)).toEqual([255, 0, 0, 255]);
   });
 });
