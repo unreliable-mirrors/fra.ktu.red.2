@@ -82,13 +82,8 @@ class GenericInput extends KTUComponent {
                 min="0"
                 max="1"
                 value={(state as any)[this.setting.field]}
-                oninput={(e: Event) => {
-                  this.setting.onchange?.(
-                    state.id,
-                    (e.target as HTMLInputElement).value,
-                    this.owner,
-                  );
-                }}
+                oninput={(e: Event) => this.changeNumber(state.id, e)}
+                onblur={(e: Event) => this.showNumber(e)}
               />
             ) : (
               <SignalHintComponent
@@ -112,13 +107,8 @@ class GenericInput extends KTUComponent {
                 min="-10"
                 max="10"
                 value={(state as any)[this.setting.field]}
-                oninput={(e: Event) => {
-                  this.setting.onchange?.(
-                    state.id,
-                    (e.target as HTMLInputElement).value,
-                    this.owner,
-                  );
-                }}
+                oninput={(e: Event) => this.changeNumber(state.id, e)}
+                onblur={(e: Event) => this.showNumber(e)}
               />
             ) : (
               <SignalHintComponent
@@ -168,13 +158,8 @@ class GenericInput extends KTUComponent {
                 step="0.01"
                 min="0"
                 value={(state as any)[this.setting.field]}
-                oninput={(e: Event) => {
-                  this.setting.onchange?.(
-                    state.id,
-                    (e.target as HTMLInputElement).value,
-                    this.owner,
-                  );
-                }}
+                oninput={(e: Event) => this.changeNumber(state.id, e)}
+                onblur={(e: Event) => this.showNumber(e)}
               />
             ) : (
               <SignalHintComponent
@@ -197,13 +182,8 @@ class GenericInput extends KTUComponent {
                 step="1"
                 min={String(this.setting.min ?? 0)}
                 value={(state as any)[this.setting.field]}
-                oninput={(e: Event) => {
-                  this.setting.onchange?.(
-                    state.id,
-                    (e.target as HTMLInputElement).value,
-                    this.owner,
-                  );
-                }}
+                oninput={(e: Event) => this.changeNumber(state.id, e)}
+                onblur={(e: Event) => this.showNumber(e)}
               />
             ) : (
               <SignalHintComponent
@@ -286,6 +266,25 @@ class GenericInput extends KTUComponent {
         );
     }
   }
+
+  /** An empty field, on the way to another number, changes nothing. */
+  private changeNumber(id: number, e: Event) {
+    const { value } = e.target as HTMLInputElement;
+    if (Number.isNaN(parseFloat(value))) {
+      return;
+    }
+    this.setting.onchange?.(id, value, this.owner);
+  }
+
+  /** A field that is left empty shows its number again. */
+  private showNumber(e: Event) {
+    const input = e.target as HTMLInputElement;
+    if (Number.isNaN(parseFloat(input.value))) {
+      const state = this.bindingData[this.bindingKeys[0]] as any;
+      input.value = String(state?.[this.setting.field] ?? "");
+    }
+  }
+
   loadFile(state: LayerState, setting: ISetting, owner: string) {
     let input: HTMLInputElement;
     let file, fr;

@@ -66,6 +66,7 @@ export const RAINBOW_HALO_SHADER_SETTINGS: ISetting[] = [
   {
     field: "twist",
     type: "integer",
+    min: -720,
     onchange: (id: number, value: string | number | boolean, owner: string) => {
       executeCommand(
         new SetShaderFieldCommand(

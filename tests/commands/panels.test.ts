@@ -4,6 +4,7 @@ import { SetLayerFieldCommand } from "../../src/editor/commands/layers/set_layer
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { EventDispatcher } from "fra.ktu.red-component";
 import { executeCommand } from "../../src/ktu/helpers/commands_manager";
+import { AddShaderCommand } from "../../src/editor/commands/shaders/add_shader_command";
 import { ActivateThingCommand } from "../../src/editor/commands/activate_thing_command";
 import { NewStateCommand } from "../../src/editor/commands/new_state_command";
 import { EditorUIComponent } from "../../src/editor/ui/editor_ui";
@@ -97,6 +98,45 @@ describe("the menu of cameras (#27)", () => {
     await connect(camera(""));
     choose("b");
     expect(menu()).toEqual(["Default camera", "Chosen camera"]);
+  });
+});
+
+describe("the number fields of a shader", () => {
+  let ui: Element;
+  beforeEach(() => {
+    resetScene();
+    ui = EditorUIComponent({});
+    document.body.appendChild(ui);
+    executeCommand(new AddShaderCommand("rainbow_halo"));
+  });
+  afterEach(() => ui.remove());
+
+  const halo = () => store.getStore("editorScene.shaders").find((shader: any) => shader.type === "rainbow_halo");
+  const input = (field: string) =>
+    [...ui.querySelectorAll<HTMLInputElement & { setting?: any }>(".active .settings generic-input")]
+      .find((item) => item.setting.field === field)!
+      .querySelector("input")!;
+  const type = (field: string, value: string) => {
+    const element = input(field);
+    element.value = value;
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    return element;
+  };
+
+  for (const [field, typed] of Object.entries({ arms: 7, glow: 0.25, twist: -90 })) {
+    test(`${field} keeps its number while the field is empty, and shows it again (#79)`, () => {
+      type(field, String(typed));
+      expect(halo()[field]).toBe(typed);
+      const element = type(field, "");
+      expect(halo()[field]).toBe(typed);
+      element.dispatchEvent(new Event("blur"));
+      expect(input(field).value).toBe(String(typed));
+    });
+  }
+
+  test("the arrows of twist go below 0 (#78)", () => {
+    expect(Number(input("twist").min)).toBeLessThan(0);
+    expect(input("arms").min).toBe("0");
   });
 });
 
