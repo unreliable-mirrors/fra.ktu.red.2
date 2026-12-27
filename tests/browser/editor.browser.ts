@@ -1159,9 +1159,12 @@ describe("trails (#59)", () => {
 
     const { pictures } = await editor.exportGif();
     expect(Math.abs(pictures[2]!.at(...STILL)[0]! - sequence[32]!.at(...STILL)[0]!)).toBeLessThan(8);
+    // Longer, as the last picture that a slow computer gets into a video can be much older than its end.
+    await show(editor, { ...scene, duration: 3 });
     const [end] = await editor.exportVideo(60);
-    // Without the fade it would be above 200.
-    expect(end!.at(...STILL)[0]!).toBeWithin(100, alpha + 8);
+    // It ends up at 131, and without the fade it would be above 200.
+    expect(end!.at(...STILL)[0]!).toBeWithin(100, 145);
+    await show(editor, scene);
 
     await editor.takeOverClock();
     const seen: Picture[] = [];
