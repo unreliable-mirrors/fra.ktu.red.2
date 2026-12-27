@@ -488,6 +488,17 @@ describe("a copy is independent of its original", () => {
     expect(self.maskLayerId).toBe(2);
   });
 
+  test("DuplicateLayerCommand: an RGBlend keeps its layer, unless that is the copied one", () => {
+    const [other, self] = scene().layers[1].shaders as any[];
+    other.blendLayerId = 3;
+    self.blendLayerId = 2;
+    executeCommand(new DuplicateLayerCommand(2));
+    const copy = scene().layers[2];
+    expect((copy.shaders[0] as any).blendLayerId).toBe(3);
+    expect((copy.shaders[1] as any).blendLayerId).toBe(copy.id);
+    expect(self.blendLayerId).toBe(2);
+  });
+
   test("DuplicateModulatorCommand: two copies have two names, for the signals", () => {
     executeCommand(new DuplicateModulatorCommand(31));
     executeCommand(new DuplicateModulatorCommand(31));

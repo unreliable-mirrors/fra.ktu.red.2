@@ -35,12 +35,13 @@ try {
     const name = `shader_${shader}`;
     if (!missing(name)) continue;
     const editor = await withPicture(name);
-    const mask = { mask_to: "baseLayerId", mask_from: "maskLayerId" }[shader as string];
-    if (mask) await editor.pastePicture(40, 30);
+    // The field for the other layer, of those that read one.
+    const other = { mask_to: "baseLayerId", mask_from: "maskLayerId", rgblend: "blendLayerId" }[shader as string];
+    if (other) await editor.pastePicture(40, 30);
     await editor.click(shader, "layers-panel");
-    if (mask) await editor.choose("layers-panel", mask, "video_1");
+    if (other) await editor.choose("layers-panel", other, "video_1");
     await editor.click(shader, "shaders-panel");
-    if (mask) await editor.choose("shaders-panel", mask, "video_1");
+    if (other) await editor.choose("shaders-panel", other, "video_1");
     await keep(editor, name);
   }
 

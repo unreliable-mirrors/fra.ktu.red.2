@@ -34,6 +34,7 @@ import {
   RainbowHaloShader,
   PaletteRecolourShader,
   RecolourShader,
+  RGBlendShader,
   ScrambleShader,
   StrobeShader,
   ShaderLayerState,
@@ -153,6 +154,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "movement_extraction":
           shaderState = MovementExtractionShader.getDefaultState("editorScene");
+          break;
+        case "rgblend":
+          shaderState = RGBlendShader.getDefaultState("editorScene");
           break;
         case "recolour":
           shaderState = RecolourShader.getDefaultState("editorScene");

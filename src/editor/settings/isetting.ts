@@ -38,6 +38,7 @@ import { POSTERIZE_SHADER_SETTINGS } from "./shaders/posterize_shader_settings";
 import { PRIMARY_DITHERING_SHADER_SETTINGS } from "./shaders/primary_dithering_shader_settings";
 import { RAINBOW_HALO_SHADER_SETTINGS } from "./shaders/rainbow_halo_shader_settings";
 import { RECOLOUR_SHADER_SETTINGS } from "./shaders/recolour_shader_settings";
+import { RGBLEND_SHADER_SETTINGS } from "./shaders/rgblend_shader_settings";
 import { SCRAMBLE_SHADER_SETTINGS } from "./shaders/scramble_shader_settings";
 import { STROBE_SHADER_SETTINGS } from "./shaders/strobe_shader_settings";
 import { VLINES_SHADER_SETTINGS } from "./shaders/vlines_shader_settings";
@@ -93,6 +94,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   strobe: STROBE_SHADER_SETTINGS,
   antialias: ANTIALIAS_SHADER_SETTINGS,
   movement_extraction: MOVEMENT_EXTRACTION_SHADER_SETTINGS,
+  rgblend: RGBLEND_SHADER_SETTINGS,
   recolour: RECOLOUR_SHADER_SETTINGS,
   palette_recolour: PALETTE_RECOLOUR_SHADER_SETTINGS,
   hnoise: HNOISE_SHADER_SETTINGS,
