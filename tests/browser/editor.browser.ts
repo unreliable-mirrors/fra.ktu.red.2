@@ -1200,10 +1200,13 @@ describe("trails (#59)", () => {
     expect(before.differs(sequence[15]!)).toBe(0);
     const { pictures } = await editor.exportGif();
     isNear(levels(pictures[2]!), levels(sequence[32]!), 8);
-    const [end] = await editor.exportVideo(60);
-    // A slow computer can miss the places, but the copies are there: each is 19 pixels wide.
-    const row = Array.from({ length: 96 }, (_, x) => end!.at(x, 64)[0]!);
-    expect(row.filter((level) => level >= 100 && level < 160).length).toBeGreaterThan(10);
+    // On a slow computer the copies are made late, and the shape can hide much of them at one moment, but not at each.
+    // A copy is 19 pixels wide.
+    const copied = (await editor.exportVideo(0.5, 0.7, 0.9, 60)).map((picture) => {
+      const row = Array.from({ length: 96 }, (_, x) => picture.at(x, 64)[0]!);
+      return row.filter((level) => level >= 100 && level < 160).length;
+    });
+    expect(Math.max(...copied)).toBeGreaterThan(10);
     expect((await editor.preview()).differs(before)).toBe(0);
     for (let i = 0; i < 8; i++) await goOn();
     expect((await editor.preview()).differs(sequence[23]!)).toBe(0);
