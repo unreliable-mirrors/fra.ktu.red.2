@@ -13,8 +13,8 @@ const read = (name: string) => readFileSync(`${FIXTURES}/${name}.red`, "utf8");
 const parse = (name: string): Scene => JSON.parse(read(name));
 
 /** A test in a tab of its own, which ends by checking that the page reported no errors. */
-function inEditor(name: string, run: (editor: Editor) => Promise<void>) {
-  test.concurrent(
+function inEditor(name: string, run: (editor: Editor) => Promise<void>, start: typeof test = test.concurrent) {
+  start(
     name,
     async () => {
       const editor = await Editor.open();
@@ -28,6 +28,12 @@ function inEditor(name: string, run: (editor: Editor) => Promise<void>) {
     120_000,
   );
 }
+
+/**
+ * For a test that records a video. That happens while the scene plays, and beside other tests a slow computer leaves out most
+ * of it. So nothing else runs meanwhile.
+ */
+const inEditorAlone: typeof inEditor = (name, run) => inEditor(name, run, test.serial);
 
 /** Noise comes out differently for a few pixels, as its coordinates are rounded differently. */
 const SAME = 0.005;
@@ -214,7 +220,7 @@ describe("working", () => {
   });
 
   // Two flashes per second and 30 frames: one in every 15 frames, and it begins half a frame before number 8.
-  inEditor("a strobe flashes in the same frames of the preview, a sequence and a GIF, and in a video", async (editor) => {
+  inEditorAlone("a strobe flashes in the same frames of the preview, a sequence and a GIF, and in a video", async (editor) => {
     const scene = parse("shader_strobe");
     scene.layers[1].shaders = [];
     const plain = await show(editor, { ...scene, shaders: [] });
@@ -868,7 +874,7 @@ describe("trails (#59)", () => {
     await movePicture(editor, "0.75");
   };
 
-  inEditor("half-transparent parts build up as fast on every screen as in a sequence, a GIF and a video", async (editor) => {
+  inEditorAlone("half-transparent parts build up as fast on every screen as in a sequence, a GIF and a video", async (editor) => {
     const scene = await plain(editor, FAINT);
     await show(editor, scene);
     const sequence = await editor.exportSequence();
@@ -1178,7 +1184,7 @@ describe("trails (#59)", () => {
     expect((await editor.exportFrame()).raw(...RIGHT)).toEqual([0, 0, 0, 0]);
   });
 
-  inEditor("with Trail fade every export shows what the preview does, on slow computers too (#91)", async (editor) => {
+  inEditorAlone("with Trail fade every export shows what the preview does, on slow computers too (#91)", async (editor) => {
     const moving = { signaledFields: { panX: "scene.elapsedRatio" } };
     const scene = { ...(await plain(editor, FAINT)), trailFade: 0.05 };
     const [faint] = scene.layers;
@@ -1216,7 +1222,7 @@ describe("trails (#59)", () => {
     expect((await editor.preview()).differs(sequence[30]!)).toBe(0);
   });
 
-  inEditor("Onion Skin has the same copies in every export as in the preview, and each keeps its own (#6)", async (editor) => {
+  inEditorAlone("Onion Skin has the same copies in every export as in the preview, and each keeps its own (#6)", async (editor) => {
     const scene = { ...(await plain(editor, "red", { scale: 0.15, signaledFields: { panX: "scene.elapsedRatio" } })), trailFade: 1 };
     const onionSkin = parse("shader_onion_skin").shaders[0];
     scene.layers[0].shaders = [{ ...onionSkin, id: 91, copies: 2, spacing: 10, falloff: 0, opacity: 0.5 }];
