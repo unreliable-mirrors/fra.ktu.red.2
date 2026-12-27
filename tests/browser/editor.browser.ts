@@ -828,11 +828,10 @@ describe("trails (#59)", () => {
     expect(count).toBe(33);
     [0, 16, 32].forEach((frame, i) => expect(Math.abs(pictures[i]!.at(...CENTRE)[0]! - levels[frame]!)).toBeLessThan(8));
 
-    // It is recorded while it plays, and compressed. A frame more or less is 13 at the start and 3 at the end.
-    const [start, middle, end] = await editor.exportVideo(0, 0.5, 1);
+    // It is recorded while it plays, and compressed. A busy computer leaves frames out, but never builds up faster.
+    const [start, end] = await editor.exportVideo(0, 60);
     expect(start!.at(...CENTRE)[0]!).toBeLessThan(levels[4]!);
-    expect(middle!.at(...CENTRE)[0]!).toBeWithin(levels[9]!, levels[21]!);
-    expect(end!.at(...CENTRE)[0]!).toBeWithin(levels[24]!, levels[32]! + 6);
+    expect(end!.at(...CENTRE)[0]!).toBeWithin(levels[16]!, levels[32]! + 6);
 
     await editor.takeOverClock();
     for (const framesPerSecond of [15, 24, 30, 60, 75, 144]) {

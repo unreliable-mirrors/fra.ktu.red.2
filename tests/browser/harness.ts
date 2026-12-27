@@ -423,6 +423,7 @@ export class Editor {
         canvas.width = image.displayWidth;
         canvas.height = image.displayHeight;
         canvas.getContext("2d")!.drawImage(image, 0, 0);
+        image.close();
         urls.push(canvas.toDataURL());
       }
       return { count, urls };
@@ -432,7 +433,7 @@ export class Editor {
     return { count, pictures };
   }
 
-  /** The video as the browser plays it, at these times in seconds. */
+  /** The video as the browser plays it, at these times in seconds. After its end, that is its last frame. */
   async exportVideo(...times: number[]): Promise<Picture[]> {
     const { name, content } = await this.download(() => this.click("Export Video"));
     await this.exportEnded();
