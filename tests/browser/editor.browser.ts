@@ -872,6 +872,22 @@ describe("trails (#59)", () => {
     }
   });
 
+  inEditor("a large scene builds up into its corners, in the preview and in a sequence", async (editor) => {
+    const [width, height] = [640, 480];
+    const scene = await plain(editor, "rgba(255, 0, 0, 0.5)", { scale: 2 });
+    await show(editor, { ...scene, width, height, duration: 0.1 });
+    const places: Place[] = [[0, 0], [width - 1, 0], [0, height - 1], [width - 1, height - 1], [width / 2, height / 2]];
+    const frames = await editor.exportSequence();
+    [128, 191].forEach((red, frame) => {
+      for (const place of places) expect(Math.abs(frames[frame]!.at(...place)[0]! - red)).toBeLessThan(4);
+    });
+    await editor.takeOverClock();
+    await clearTrails(editor);
+    await editor.pass(1000, 60);
+    const preview = await editor.preview();
+    for (const place of places) expect(preview.at(...place)[0]!).toBeGreaterThan(248);
+  });
+
   inEditor("a moved picture leaves a trail, also after undo, and Export Frame has it", async (editor) => {
     await trailOf(editor);
     const trail = await editor.preview();

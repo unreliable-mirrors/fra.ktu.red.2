@@ -2,7 +2,10 @@ import {
   type Application,
   Container,
   Graphics,
+  Mesh,
+  PlaneGeometry,
   RenderTexture,
+  Shader,
   Sprite,
   Texture,
   type Ticker,
@@ -19,6 +22,69 @@ const ROUNDING_MS = 0.01;
 const MOST_STEPS = FRAME_RATE;
 
 const TRANSPARENT = [0, 0, 0, 0] as [number, number, number, number];
+
+/**
+ * Both shaders take each pixel from the same place, and once. Sprites would do, but each costs as much time as a
+ * whole scene where there is no graphics card.
+ */
+const VERTEX = `#version 300 es
+in vec2 aPosition;
+out vec2 vPosition;
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform mat3 uTransformMatrix;
+
+void main() {
+  mat3 matrix = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
+  gl_Position = vec4((matrix * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+  vPosition = aPosition;
+}`;
+
+/** The newest drawing over what is kept. */
+const PICTURE_FRAGMENT = `#version 300 es
+in vec2 vPosition;
+out vec4 finalColor;
+uniform sampler2D uKept;
+uniform sampler2D uDrawing;
+
+void main() {
+  ivec2 place = ivec2(vPosition);
+  vec4 drawing = texelFetch(uDrawing, place, 0);
+  finalColor = drawing + texelFetch(uKept, place, 0) * (1.0 - drawing.a);
+}`;
+
+/** A drawing over itself, uCount times. */
+const STEPS_FRAGMENT = `#version 300 es
+in vec2 vPosition;
+out vec4 finalColor;
+uniform sampler2D uDrawing;
+uniform float uCount;
+
+void main() {
+  vec4 drawing = texelFetch(uDrawing, ivec2(vPosition), 0);
+  float times = drawing.a > 0.0 ? (1.0 - pow(1.0 - drawing.a, uCount)) / drawing.a : uCount;
+  finalColor = uCount == 1.0 ? drawing : drawing * times;
+}`;
+
+const createLayer = (
+  fragment: string,
+  resources: Record<string, unknown>,
+): Mesh<PlaneGeometry, Shader> =>
+  new Mesh({
+    geometry: new PlaneGeometry({ verticesX: 2, verticesY: 2 }),
+    shader: Shader.from({ gl: { vertex: VERTEX, fragment }, resources }),
+  });
+
+const fitLayer = (
+  { geometry }: Mesh<PlaneGeometry, Shader>,
+  { width, height }: Texture,
+): void => {
+  if (geometry.width === width && geometry.height === height) return;
+  // `build` keeps the size that it has, whatever it is told.
+  geometry.width = width;
+  geometry.height = height;
+  geometry.build({});
+};
 
 /**
  * The scene, drawn over what was drawn before (ADR 0007). Time goes in steps of 1/30 second. The first drawing
@@ -39,18 +105,23 @@ class Trails {
   private newest: RenderTexture | null = null;
   /** One of these too: the first of this step, often the newest as well. */
   private staying: RenderTexture | null = null;
-  private readonly keptSprite: Sprite;
-  private readonly newestSprite = new Sprite();
+  private readonly pictureLayer = createLayer(PICTURE_FRAGMENT, {
+    uKept: Texture.EMPTY.source,
+    uDrawing: Texture.EMPTY.source,
+  });
   /** What `endSteps` draws. */
-  private readonly stayingAlone = new Container();
-  private readonly stayingSprite = new Sprite();
+  private readonly stepsLayer = createLayer(STEPS_FRAGMENT, {
+    uDrawing: Texture.EMPTY.source,
+    steps: { uCount: { value: 1, type: "f32" } },
+  });
   private readonly nothing = new Container();
 
   constructor(private readonly application: Application) {
     this.kept = this.createTexture();
-    this.keptSprite = new Sprite(this.kept);
-    this.picture.addChild(this.keptSprite, this.newestSprite);
-    this.stayingAlone.addChild(this.stayingSprite);
+    // It has what is kept in it, and takes the place of what was there.
+    this.pictureLayer.blendMode = "none";
+    this.pictureLayer.visible = false;
+    this.picture.addChild(this.pictureLayer);
   }
 
   get isEmpty(): boolean {
@@ -68,26 +139,30 @@ class Trails {
       clear: true,
       clearColor: TRANSPARENT,
     });
-    this.newestSprite.texture = this.newest;
+    fitLayer(this.pictureLayer, this.newest);
+    this.pictureLayer.shader!.resources.uKept = this.kept.source;
+    this.pictureLayer.shader!.resources.uDrawing = this.newest.source;
+    this.pictureLayer.visible = true;
   }
 
   /** So many steps are over: their drawing stays, once for each. */
   endSteps(count: number): void {
     if (!this.staying || count < 1) return;
-    this.stayingSprite.texture = this.staying;
-    for (let i = 0; i < count; i++) {
-      this.application.renderer.render({
-        container: this.stayingAlone,
-        target: this.kept,
-        clear: false,
-      });
-    }
+    fitLayer(this.stepsLayer, this.staying);
+    const { resources } = this.stepsLayer.shader!;
+    resources.uDrawing = this.staying.source;
+    resources.steps.uniforms.uCount = count;
+    this.application.renderer.render({
+      container: this.stepsLayer,
+      target: this.kept,
+      clear: false,
+    });
     this.staying = null;
   }
 
   clear(): void {
     this.newest = this.staying = null;
-    this.newestSprite.texture = Texture.EMPTY;
+    this.pictureLayer.visible = false;
     const { width, height } = this.sceneSize();
     if (this.kept.width === width && this.kept.height === height) {
       this.empty(this.kept);
@@ -119,8 +194,12 @@ class Trails {
   }
 
   destroy(): void {
-    this.picture.destroy({ children: true });
-    this.stayingAlone.destroy({ children: true });
+    this.letGo();
+    for (const layer of [this.pictureLayer, this.stepsLayer]) {
+      layer.geometry.destroy();
+      layer.destroy();
+    }
+    this.picture.destroy();
     this.nothing.destroy();
     this.kept.destroy(true);
     for (const drawing of this.drawings) drawing.destroy(true);
@@ -135,8 +214,19 @@ class Trails {
     const index = this.drawings[0] === this.staying && this.staying ? 1 : 0;
     const drawing = this.drawings[index];
     if (drawing?.width === width && drawing.height === height) return drawing;
+    this.letGo();
     drawing?.destroy(true);
     return (this.drawings[index] = this.createTexture());
+  }
+
+  /** A shader mustn't have a texture that is destroyed. `draw` and `endSteps` give them theirs again. */
+  private letGo(): void {
+    const nothing = Texture.EMPTY.source;
+    Object.assign(this.pictureLayer.shader!.resources, {
+      uKept: nothing,
+      uDrawing: nothing,
+    });
+    this.stepsLayer.shader!.resources.uDrawing = nothing;
   }
 
   private growKept(width: number, height: number): void {
@@ -156,9 +246,9 @@ class Trails {
   }
 
   private replaceKept(texture: RenderTexture): void {
+    this.letGo();
     this.kept.destroy(true);
     this.kept = texture;
-    this.keptSprite.texture = texture;
   }
 
   /** What the graphics card can't hold, the canvas couldn't show either. */
