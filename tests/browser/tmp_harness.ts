@@ -440,24 +440,31 @@ export class Editor {
     const type = name.endsWith(".mp4") ? "video/mp4" : "video/webm";
     const urls = await this.page.evaluate(
       async (base64, type, times) => {
-        const video = document.createElement("video");
-        video.muted = true;
-        video.src = URL.createObjectURL(await (await fetch(`data:${type};base64,${base64}`)).blob());
-        await new Promise((resolve, reject) => {
-          video.oncanplaythrough = resolve;
-          video.onerror = () => reject(new Error("The video can't be played."));
-        });
+        const url = URL.createObjectURL(await (await fetch(`data:${type};base64,${base64}`)).blob());
         const urls: string[] = [];
         for (const time of times) {
-          // The place is found before its picture is there, and drawing would draw nothing.
+          const video = document.createElement("video");
+          video.muted = true;
+          video.src = url;
+          await new Promise((resolve, reject) => {
+            video.oncanplaythrough = resolve;
+            video.onerror = () => reject(new Error("The video can't be played."));
+          });
           await new Promise((resolve) => {
-            video.requestVideoFrameCallback(resolve);
+            video.onseeked = resolve;
             video.currentTime = time;
           });
           const canvas = document.createElement("canvas");
           canvas.width = video.videoWidth;
           canvas.height = video.videoHeight;
-          canvas.getContext("2d")!.drawImage(video, 0, 0);
+          const context = canvas.getContext("2d")!;
+          // The place can be found before its picture is there. Until then this draws nothing, not even black.
+          for (let i = 0; i < 100; i++) {
+            context.drawImage(video, 0, 0);
+            if (context.getImageData(0, 0, 1, 1).data[3]) break;
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+          if (!context.getImageData(0, 0, 1, 1).data[3]) throw new Error(`The video shows nothing at ${time} s.`);
           urls.push(canvas.toDataURL());
         }
         return urls;
