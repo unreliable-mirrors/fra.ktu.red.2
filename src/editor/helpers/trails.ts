@@ -9,6 +9,7 @@ import {
   Sprite,
   type TEXTURE_FORMATS,
   Texture,
+  TexturePool,
   type Ticker,
   UniformGroup,
   UPDATE_PRIORITY,
@@ -149,6 +150,21 @@ const fitLayer = (
   geometry.build({});
 };
 
+/**
+ * PixiJS keeps what a shader gives to the next one in textures of this pool, and doesn't say in which format. In 8 bits a
+ * faint background would get a tint there (ADR 0011). Only while a scene is drawn, as others use the pool too.
+ */
+const withPoolOf = (format: TEXTURE_FORMATS, draw: () => void): void => {
+  const { textureOptions } = TexturePool;
+  const { format: before } = textureOptions;
+  textureOptions.format = format;
+  try {
+    draw();
+  } finally {
+    textureOptions.format = before;
+  }
+};
+
 let canBePrecise: boolean | undefined;
 
 /** What a graphics card says that it can isn't enough: a mistake would leave the preview black. */
@@ -282,12 +298,14 @@ class Trails {
     this.newest = this.getDrawing();
     this.staying ??= this.newest;
     for (const frame of selectionFrames()) frame.renderable = false;
-    this.application.renderer.render({
-      container: this.application.stage,
-      target: this.newest,
-      clear: true,
-      clearColor: TRANSPARENT,
-    });
+    withPoolOf(this.formats.drawing, () =>
+      this.application.renderer.render({
+        container: this.application.stage,
+        target: this.newest!,
+        clear: true,
+        clearColor: TRANSPARENT,
+      }),
+    );
     this.steps.uniforms.uFade = getTrailFade();
     fitLayer(this.pictureLayer, this.newest);
     this.pictureLayer.shader!.resources.uKept = this.kept.source;

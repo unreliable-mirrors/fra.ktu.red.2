@@ -1351,6 +1351,23 @@ describe("trails under a background with alpha (#90)", () => {
     });
   }
 
+  inEditor("more shaders after that leave the background its own colour, on the layer and on the scene (#96)", async (editor) => {
+    const neutral = parse("shader_adjustment").shaders;
+    for (const place of ["layer", "scene"]) {
+      if (place === "scene") await editor.load();
+      const scene = await fading(editor, "#c04080", 0.01);
+      const [background] = scene.layers;
+      if (place === "layer") background.shaders.push(...neutral);
+      else scene.shaders = neutral;
+      await show(editor, { ...scene, layers: [background] });
+      await editor.takeOverClock();
+      // It builds up from nothing, which takes a while at 1 %.
+      await editor.pass(22_000, 1);
+      expectColour(await editor.preview(), [PLACES[2]!], COLOURS["#c04080"]);
+      expectColour(await editor.exportFrame(), [PLACES[2]!], COLOURS["#c04080"]);
+    }
+  });
+
   inEditor("a slow computer fades as fast as others", async (editor) => {
     await show(editor, await fading(editor, "#c04080", 0.02));
     await editor.takeOverClock();
@@ -1425,7 +1442,7 @@ describe("trails under a background with alpha (#90)", () => {
     inEditor(`a graphics card ${card} shows trails as before, with a ghost`, async (editor) => {
       await editor.page.evaluateOnNewDocument(prepare);
       await editor.load();
-      await show(editor, await fading(editor, "#000000", 0.05));
+      await show(editor, { ...(await fading(editor, "#000000", 0.05)), shaders: parse("shader_adjustment").shaders });
       await editor.takeOverClock();
       await editor.pass(100, 30);
       const shape = await editor.preview();
