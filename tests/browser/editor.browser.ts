@@ -213,6 +213,40 @@ describe("working", () => {
     expect((await editor.preview()).differs(without)).toBe(0);
   });
 
+  // Two flashes per second and 30 frames: one in every 15 frames, and it begins half a frame before number 8.
+  inEditor("a strobe flashes in the same frames of the preview, a sequence and a GIF, and in a video", async (editor) => {
+    const scene = parse("shader_strobe");
+    scene.layers[1].shaders = [];
+    const plain = await show(editor, { ...scene, shaders: [] });
+    await editor.load();
+    expect((await show(editor, { ...scene, duration: 1 })).differs(plain)).toBe(0);
+    const isFlash = (picture: Picture) => picture.colours() === 1 && picture.at(48, 64).join() === "255,255,255,255";
+    const flashing = (frame: number) => frame % 15 >= 8;
+
+    const sequence = await editor.exportSequence();
+    expect(sequence.map(isFlash)).toEqual(sequence.map((_, frame) => flashing(frame)));
+    expect(sequence.filter((picture) => picture.differs(plain) === 0)).toHaveLength(16);
+
+    const { count, pictures } = await editor.exportGif();
+    expect(count).toBe(30);
+    // The first, middle and last one.
+    expect(pictures.map(isFlash)).toEqual([0, 15, 29].map(flashing));
+
+    // It is recorded while it plays, and a busy computer leaves frames out: even a whole flash, but not all of them.
+    const [first, ...later] = await editor.exportVideo(0, 0.3, 0.4, 0.5, 0.8, 0.9, 1, 60);
+    const isLight = (picture: Picture) => picture.at(4, 4)[0]! > 200;
+    expect(isLight(first!)).toBe(false);
+    expect(later.some(isLight)).toBe(true);
+
+    await editor.takeOverClock();
+    await editor.page.click("#play-pause");
+    // To the middle of each half.
+    for (const [ms, flash] of [[125, false], [250, true], [250, false], [250, true]] as const) {
+      await editor.pass(ms, 60);
+      expect(isFlash(await editor.preview())).toBe(flash);
+    }
+  });
+
   // The picture arrives when its layer is gone.
   inEditor("New File while a picture is still loading", async (editor) => {
     const newFileAsSoonAsOpened = editor.page.evaluate(

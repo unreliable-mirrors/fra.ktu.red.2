@@ -37,6 +37,7 @@ import { PRIMARY_DITHERING_SHADER_SETTINGS } from "./shaders/primary_dithering_s
 import { RAINBOW_HALO_SHADER_SETTINGS } from "./shaders/rainbow_halo_shader_settings";
 import { RECOLOUR_SHADER_SETTINGS } from "./shaders/recolour_shader_settings";
 import { SCRAMBLE_SHADER_SETTINGS } from "./shaders/scramble_shader_settings";
+import { STROBE_SHADER_SETTINGS } from "./shaders/strobe_shader_settings";
 import { VLINES_SHADER_SETTINGS } from "./shaders/vlines_shader_settings";
 
 export interface ISetting {
@@ -87,6 +88,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   rainbow_halo: RAINBOW_HALO_SHADER_SETTINGS,
   moire: MOIRE_SHADER_SETTINGS,
   onion_skin: ONION_SKIN_SHADER_SETTINGS,
+  strobe: STROBE_SHADER_SETTINGS,
   recolour: RECOLOUR_SHADER_SETTINGS,
   palette_recolour: PALETTE_RECOLOUR_SHADER_SETTINGS,
   hnoise: HNOISE_SHADER_SETTINGS,

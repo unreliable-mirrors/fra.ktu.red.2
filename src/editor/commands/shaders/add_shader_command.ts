@@ -33,6 +33,7 @@ import {
   PaletteRecolourShader,
   RecolourShader,
   ScrambleShader,
+  StrobeShader,
   ShaderLayerState,
   VLinesShader,
 } from "fra.ktu.red-component";
@@ -141,6 +142,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "onion_skin":
           shaderState = OnionSkinShader.getDefaultState("editorScene");
+          break;
+        case "strobe":
+          shaderState = StrobeShader.getDefaultState("editorScene");
           break;
         case "recolour":
           shaderState = RecolourShader.getDefaultState("editorScene");
