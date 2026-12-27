@@ -24,6 +24,7 @@ import { LIGHT_SPLIT_SHADER_SETTINGS } from "./shaders/light_split_shader_settin
 import { LUMA_KEY_SHADER_SETTINGS } from "./shaders/luma_key_shader_settings";
 import { MASK_FROM_SHADER_SETTINGS } from "./shaders/mask_from_shader_settings.ts";
 import { MASK_TO_SHADER_SETTINGS } from "./shaders/mask_to_shader_settings";
+import { MOIRE_SHADER_SETTINGS } from "./shaders/moire_shader_settings";
 import { MONTECARLO_SHADER_SETTINGS } from "./shaders/montecarlo_shader_settings";
 import { NEGATIVE_SHADER_SETTINGS } from "./shaders/negative_shader_settings";
 import { OUTER_STROKE_SHADER_SETTINGS } from "./shaders/outer_stroke_shader_settings";
@@ -81,6 +82,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   outer_stroke: OUTER_STROKE_SHADER_SETTINGS,
   crosses: CROSSES_SHADER_SETTINGS,
   rainbow_halo: RAINBOW_HALO_SHADER_SETTINGS,
+  moire: MOIRE_SHADER_SETTINGS,
   recolour: RECOLOUR_SHADER_SETTINGS,
   palette_recolour: PALETTE_RECOLOUR_SHADER_SETTINGS,
   hnoise: HNOISE_SHADER_SETTINGS,

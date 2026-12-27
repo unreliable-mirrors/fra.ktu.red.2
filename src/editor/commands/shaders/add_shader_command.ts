@@ -20,6 +20,7 @@ import {
   MaskFromShader,
   LumaKeyShader,
   MaskToShader,
+  MoireShader,
   MontecarloShader,
   NegativeShader,
   OuterStrokeShader,
@@ -129,6 +130,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "rainbow_halo":
           shaderState = RainbowHaloShader.getDefaultState("editorScene");
+          break;
+        case "moire":
+          shaderState = MoireShader.getDefaultState("editorScene");
           break;
         case "recolour":
           shaderState = RecolourShader.getDefaultState("editorScene");
