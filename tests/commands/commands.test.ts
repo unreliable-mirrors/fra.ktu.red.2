@@ -1,5 +1,5 @@
 import { resetScene, savedScene, scene, snapshot, store } from "./scene";
-import { exporting, notUndoable, undoable } from "./cases";
+import { addCamera, exporting, notUndoable, undoable } from "./cases";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
@@ -24,6 +24,7 @@ import {
 import type { ICommand } from "../../src/editor/commands/icommand";
 import { ActivateThingCommand } from "../../src/editor/commands/activate_thing_command";
 import { AddLayerCommand } from "../../src/editor/commands/layers/add_layer_command";
+import { CameraToLayerCommand } from "../../src/editor/commands/layers/camera_to_layer_command";
 import { DuplicateLayerCommand } from "../../src/editor/commands/layers/duplicate_layer_command";
 import { MoveLayerDownCommand } from "../../src/editor/commands/layers/move_layer_down_command";
 import { MoveLayerUpCommand } from "../../src/editor/commands/layers/move_layer_up_command";
@@ -504,6 +505,83 @@ describe("a copy is independent of its original", () => {
     executeCommand(new DuplicateModulatorCommand(31));
     const names = scene().modulators.map((modulator) => modulator.name);
     expect(new Set(names).size).toBe(5);
+  });
+});
+
+describe("a picture from a camera layer (#26)", () => {
+  const JPEG = "data:image/jpeg;base64,AAAA";
+  const take = (content = JPEG) => executeCommand(new CameraToLayerCommand(2, content, "picture"));
+
+  test("is a layer right above it, in the same place, with its signals and copies of its shaders", () => {
+    addCamera();
+    const camera = scene().layers[1] as any;
+    Object.assign(camera, { panX: 0.1, anchorY: 0.9, scale: 2, angle: 30, rotation: 1, hFlip: true, fillCanvas: true });
+    camera.signaledFields = { panY: "signal.a" };
+    camera.shaders[0].signaledFields = { pixelSize: "signal.b" };
+    camera.shaders[1].maskLayerId = 2;
+    camera.shaders[2].baseLayerId = 3;
+    const before = structuredClone(camera);
+    take();
+
+    const { layers, assets, counter } = scene();
+    expect(layers.map(({ id }) => id)).toEqual([1, 2, expect.any(Number), 3]);
+    expect(layers[1] as any).toEqual(before);
+    const { id, imageHash, shaders, ...rest } = layers[2] as any;
+    const { id: _id, shaders: _shaders, cameraId: _cameraId, ...place } = before;
+    expect(rest).toEqual({
+      ...place,
+      type: "video",
+      name: `two_picture_${counter}`,
+      timeFrom: 0,
+      timeLength: -1,
+      speed: 1,
+    });
+    expect(assets).toEqual({ [imageHash]: JPEG });
+    expect(store.getStore("activeThingId")).toBe(id);
+
+    const ids = [2, id, ...before.shaders.map((shader: any) => shader.id), ...shaders.map((shader: any) => shader.id)];
+    expect(new Set(ids).size).toBe(8);
+    const withoutIds = (list: any[]) => list.map((shader) => ({ ...shader, id: 0 }));
+    const expected = withoutIds(before.shaders);
+    expected[1].maskLayerId = id;
+    expect(withoutIds(shaders)).toEqual(expected);
+    shaders[0].signaledFields.pixelSize = "signal.c";
+    expect(camera.shaders[0].signaledFields.pixelSize).toBe("signal.b");
+  });
+
+  test("undo takes the layer, its picture and its number away, and redo brings the same back", () => {
+    addCamera();
+    const before = savedScene();
+    take();
+    const after = savedScene();
+    undoCommand();
+    expect(savedScene()).toEqual(before);
+    redoCommand();
+    expect(savedScene()).toEqual(after);
+  });
+
+  test("many: each its own layer, and the same picture is stored once", () => {
+    addCamera();
+    take();
+    const one = savedScene();
+    take();
+    take(JPEG + "BBBB");
+    expect(scene().layers).toHaveLength(6);
+    expect(new Set(scene().layers.map(({ id }) => id)).size).toBe(6);
+    expect(new Set(scene().layers.map(({ name }) => name)).size).toBe(6);
+    expect(Object.keys(scene().assets)).toHaveLength(2);
+    undoCommand();
+    undoCommand();
+    expect(savedScene()).toEqual(one);
+  });
+
+  test("a file from before some fields were added gets their defaults", () => {
+    addCamera();
+    const camera = scene().layers[1] as any;
+    delete camera.anchorX;
+    delete camera.angle;
+    take();
+    expect(scene().layers[2]).toMatchObject({ anchorX: 0.5, angle: 0 });
   });
 });
 

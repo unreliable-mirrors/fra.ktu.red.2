@@ -136,6 +136,9 @@ button {
   padding-inline-start: 6px;
   margin-bottom: 2px;
 }
+button:disabled {
+  opacity: 0.5;
+}
 
 .container {
   margin: 0;

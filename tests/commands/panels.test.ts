@@ -101,6 +101,19 @@ describe("the menu of cameras (#27)", () => {
     choose("b");
     expect(menu()).toEqual(["Default camera", "Chosen camera"]);
   });
+
+  test("without a picture there is none to take, and it says why (#26)", async () => {
+    const why = async () => {
+      // It looks every 250 ms.
+      await Bun.sleep(300);
+      expect(ui.querySelector<HTMLButtonElement>("take-picture-button button")!.disabled).toBe(true);
+      return ui.querySelector("take-picture-button .reason")!.textContent!.trim();
+    };
+    await connect(camera("a", "Front"));
+    expect(await why()).toBe("Waiting for the camera");
+    await connect();
+    expect(await why()).toBe("No camera is connected");
+  });
 });
 
 describe("the button for all shaders of a layer (#28)", () => {

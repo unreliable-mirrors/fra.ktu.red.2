@@ -48,6 +48,7 @@ class CameraSelect extends KTUComponent {
     const { list, allowed }: Cameras = this.bindingData["cameras"] ?? {
       list: [],
       allowed: false,
+      refused: false,
     };
     const chosen: string = (state as any)[this.setting.field] ?? "";
     const options = [{ id: "", label: "Default camera" }, ...list];
