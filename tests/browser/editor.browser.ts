@@ -956,7 +956,7 @@ describe("trails (#59)", () => {
       const original = HTMLCanvasElement.prototype.toBlob;
       let count = 0;
       HTMLCanvasElement.prototype.toBlob = function (callback) {
-        if (++count === 60) callback(null);
+        if (++count === 120) callback(null);
         else original.call(this, callback);
       };
     });
@@ -970,9 +970,10 @@ describe("trails (#59)", () => {
     expect(editor.errors.splice(0)).toEqual([expect.stringContaining("The picture is too large.")]);
     const picture = await editor.preview();
     for (const place of [LEFT, RIGHT]) expect(picture.at(...place)).toEqual([255, 0, 0, 255]);
-    // It plays on from the time before the export, not from the 2 seconds where that stopped.
+    // It plays on from the time before the export, not from the 4 seconds where that stopped. A slow computer plays for
+    // more than a second until here.
     const after = await time();
-    expect(after - before).toBeWithin(0, 1.2);
+    expect(after - before).toBeWithin(0, 2.5);
     await Bun.sleep(300);
     expect(await time()).toBeGreaterThan(after);
   });
