@@ -13,7 +13,11 @@ import {
   UniformGroup,
   UPDATE_PRIORITY,
 } from "pixi.js";
-import { DataStore, EventDispatcher } from "fra.ktu.red-component";
+import {
+  DataStore,
+  EventDispatcher,
+  keepPicturesApart,
+} from "fra.ktu.red-component";
 import { getTrailFade } from "./trail_fade";
 
 /** So often a drawing stays, in the preview and in exports, whatever the screen does. */
@@ -541,11 +545,14 @@ class Preview {
 
   startRecording(): Recording {
     const trails = new Trails(this.application);
+    // Shaders such as Onion Skin have pictures of earlier frames too.
+    const endPictures = keepPicturesApart("editorScene");
     const recording = new Recording(
       trails,
       () => this.show(trails),
       () => {
         if (this.recording === recording) this.recording = null;
+        endPictures();
         trails.destroy();
       },
     );

@@ -28,6 +28,7 @@ import { MASK_TO_SHADER_SETTINGS } from "./shaders/mask_to_shader_settings";
 import { MOIRE_SHADER_SETTINGS } from "./shaders/moire_shader_settings";
 import { MONTECARLO_SHADER_SETTINGS } from "./shaders/montecarlo_shader_settings";
 import { NEGATIVE_SHADER_SETTINGS } from "./shaders/negative_shader_settings";
+import { ONION_SKIN_SHADER_SETTINGS } from "./shaders/onion_skin_shader_settings";
 import { OUTER_STROKE_SHADER_SETTINGS } from "./shaders/outer_stroke_shader_settings";
 import { PALETTE_RECOLOUR_SHADER_SETTINGS } from "./shaders/palette_recolour_shader_settings";
 import { PIXELATE_SHADER_SETTINGS } from "./shaders/pixelate_shader_settings";
@@ -85,6 +86,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   crosses: CROSSES_SHADER_SETTINGS,
   rainbow_halo: RAINBOW_HALO_SHADER_SETTINGS,
   moire: MOIRE_SHADER_SETTINGS,
+  onion_skin: ONION_SKIN_SHADER_SETTINGS,
   recolour: RECOLOUR_SHADER_SETTINGS,
   palette_recolour: PALETTE_RECOLOUR_SHADER_SETTINGS,
   hnoise: HNOISE_SHADER_SETTINGS,

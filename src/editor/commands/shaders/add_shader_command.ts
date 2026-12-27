@@ -24,6 +24,7 @@ import {
   MoireShader,
   MontecarloShader,
   NegativeShader,
+  OnionSkinShader,
   OuterStrokeShader,
   PosterizeShader,
   PixelateShader,
@@ -137,6 +138,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "drop_shadow":
           shaderState = DropShadowShader.getDefaultState("editorScene");
+          break;
+        case "onion_skin":
+          shaderState = OnionSkinShader.getDefaultState("editorScene");
           break;
         case "recolour":
           shaderState = RecolourShader.getDefaultState("editorScene");

@@ -1178,6 +1178,42 @@ describe("trails (#59)", () => {
     await editor.pass(1000, 60);
     expect((await editor.preview()).differs(sequence[30]!)).toBe(0);
   });
+
+  inEditor("Onion Skin has the same copies in every export as in the preview, and each keeps its own (#6)", async (editor) => {
+    const scene = { ...(await plain(editor, "red", { scale: 0.15, signaledFields: { panX: "scene.elapsedRatio" } })), trailFade: 1 };
+    const onionSkin = parse("shader_onion_skin").shaders[0];
+    scene.layers[0].shaders = [{ ...onionSkin, id: 91, copies: 2, spacing: 10, falloff: 0, opacity: 0.5 }];
+    await show(editor, scene);
+    const sequence = await editor.exportSequence();
+    // At step 30 it is at 87, and was at 58 and 29 at the steps 20 and 10.
+    const levels = (picture: Picture) => [85, 58, 29, 4].map((x) => picture.at(x, 64)[0]!);
+    const isNear = (seen: number[], wanted: number[], by: number) =>
+      seen.forEach((level, i) => expect(Math.abs(level - wanted[i]!)).toBeLessThanOrEqual(by));
+    isNear(levels(sequence[30]!), [255, 128, 128, 0], 2);
+
+    const goOn = async () => {
+      await editor.page.click("#skip-next");
+      await editor.frames();
+    };
+    for (let i = 0; i < 15; i++) await goOn();
+    const before = await editor.preview();
+    expect(before.differs(sequence[15]!)).toBe(0);
+    const { pictures } = await editor.exportGif();
+    isNear(levels(pictures[2]!), levels(sequence[32]!), 8);
+    const [end] = await editor.exportVideo(60);
+    // A slow computer can miss the places, but the copies are there: each is 19 pixels wide.
+    const row = Array.from({ length: 96 }, (_, x) => end!.at(x, 64)[0]!);
+    expect(row.filter((level) => level >= 100 && level < 160).length).toBeGreaterThan(10);
+    expect((await editor.preview()).differs(before)).toBe(0);
+    for (let i = 0; i < 8; i++) await goOn();
+    expect((await editor.preview()).differs(sequence[23]!)).toBe(0);
+
+    await editor.stopPlayback();
+    await editor.takeOverClock();
+    await editor.page.click("#play-pause");
+    await editor.pass(1000, 60);
+    expect((await editor.preview()).differs(sequence[30]!)).toBe(0);
+  });
 });
 
 describe("trails under a background with alpha (#90)", () => {
