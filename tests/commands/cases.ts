@@ -112,6 +112,14 @@ export const undoable: Record<string, Case[]> = {
       command: () => new SetLayerFieldCommand(2, "scale", 0),
     },
     {
+      name: "an anchor, to the upper edge",
+      command: () => new SetLayerFieldCommand(2, "anchorY", 0),
+    },
+    {
+      name: "an angle, more than once around the other way",
+      command: () => new SetLayerFieldCommand(2, "angle", -400.5),
+    },
+    {
       name: "a text",
       command: () => new SetLayerFieldCommand(1, "color", "#ff0000"),
     },

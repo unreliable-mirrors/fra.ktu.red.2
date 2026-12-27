@@ -34,11 +34,42 @@ export const VIDEO_LAYER_SETTINGS: ISetting[] = [
     signalizable: true,
   },
   {
+    field: "anchorX",
+    type: "float10",
+    onchange: (id: number, value: string | number | boolean) => {
+      executeCommand(
+        new SetLayerFieldCommand(id, "anchorX", parseFloat(value.toString())),
+      );
+    },
+    signalizable: true,
+  },
+  {
+    field: "anchorY",
+    type: "float10",
+    onchange: (id: number, value: string | number | boolean) => {
+      executeCommand(
+        new SetLayerFieldCommand(id, "anchorY", parseFloat(value.toString())),
+      );
+    },
+    signalizable: true,
+  },
+  {
     field: "scale",
     type: "float10",
     onchange: (id: number, value: string | number | boolean) => {
       executeCommand(
         new SetLayerFieldCommand(id, "scale", parseFloat(value.toString())),
+      );
+    },
+    signalizable: true,
+  },
+  {
+    field: "angle",
+    type: "integer",
+    min: -360,
+    onchange: (id: number, value: string | number | boolean) => {
+      executeCommand(
+        new SetLayerFieldCommand(id, "angle", parseFloat(value.toString())),
       );
     },
     signalizable: true,

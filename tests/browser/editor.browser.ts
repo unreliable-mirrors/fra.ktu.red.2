@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "fs";
 import { AVAILABLE_MODULATORS, AVAILABLE_SHADERS } from "fra.ktu.red-component/dist/helpers/layers.js";
+import { completeScene } from "fra.ktu.red-component/dist/helpers/old_files.js";
 import { Editor, FIXTURES, start, stop, type Picture, type Scene } from "./harness";
 
 beforeAll(start, 30_000);
@@ -11,6 +12,12 @@ const names = readdirSync(FIXTURES)
   .map((file) => file.slice(0, -4));
 const read = (name: string) => readFileSync(`${FIXTURES}/${name}.red`, "utf8");
 const parse = (name: string): Scene => JSON.parse(read(name));
+/** As it is saved again: with the fields that were added since, and otherwise the same. */
+const completed = (scene: Scene): Scene => {
+  const saved = structuredClone(scene);
+  completeScene(saved as any);
+  return saved;
+};
 
 /** A test in a tab of its own, which ends by checking that the page reported no errors. */
 function inEditor(name: string, run: (editor: Editor) => Promise<void>, start: typeof test = test.concurrent) {
@@ -69,9 +76,8 @@ describe("saved files", () => {
 
       const saved = await editor.save();
       expect(saved.name).toBe(`${scene.name}.red`);
-      // An old file gets the fields that were added since, and nothing else.
-      if (name.startsWith("old_")) expect(saved.scene).toMatchObject(scene);
-      else expect(saved.scene).toEqual(scene);
+      expect(saved.scene).toMatchObject(scene);
+      expect(saved.scene).toEqual(completed(scene));
       await editor.openFile(saved.text);
       expect((await editor.save()).scene).toEqual(saved.scene);
     });
@@ -104,7 +110,7 @@ describe("saved files", () => {
     expect(moved.differs(original)).toBeGreaterThan(0.1);
     const again = await show(editor, scene);
     expect(again.differs(original)).toBe(0);
-    expect((await editor.save()).scene).toEqual(scene);
+    expect((await editor.save()).scene).toEqual(completed(scene));
     expect((await move()).differs(moved)).toBe(0);
   });
 
@@ -121,7 +127,7 @@ describe("saved files", () => {
     await editor.load();
     await show(editor, scene(1, 0.2));
     const over = await show(editor, opened);
-    expect((await editor.save()).scene).toEqual(opened);
+    expect((await editor.save()).scene).toEqual(completed(opened));
     expect(over.differs(alone)).toBe(0);
   });
 });
@@ -286,7 +292,7 @@ describe("working", () => {
     // More than the 2 MB that browsers allow for an address, as Save File puts the file into one.
     scene.assets.large = "data:image/png;base64," + "A".repeat(3_000_000);
     await editor.openFile(JSON.stringify(scene));
-    expect((await editor.save()).scene).toEqual(scene);
+    expect((await editor.save()).scene).toEqual(completed(scene));
   });
 });
 
@@ -342,7 +348,7 @@ describe("New File and Open File over a scene with something in it (#24)", () =>
       await show(editor, scene);
       expect(await editor.layers()).toEqual(scene.layers.map((layer) => layer.name).reverse());
       expect(await editor.page.$$("shader-item, #uiContainer .settings")).toHaveLength(0);
-      expect((await editor.save()).scene).toEqual(scene);
+      expect((await editor.save()).scene).toEqual(completed(scene));
     });
   }
 });
@@ -442,7 +448,7 @@ describe("the autosave", () => {
     expect(await editor.page.$eval(".restore-session-date", (date) => date.textContent)).toContain("2023");
     expect(await editor.page.evaluate(() => localStorage.length)).toBe(0);
     await restore(editor, old.name);
-    expect((await editor.save()).scene).toEqual(old);
+    expect((await editor.save()).scene).toEqual(completed(old));
   });
 
   inEditor("a picture that can't be stored: it is there, the save before stays, and the panel says so", async (editor) => {
@@ -689,7 +695,7 @@ describe("the emulator of a signal (#61)", () => {
     await editor.page.select("bind-emulator-button select", String(lfo.id));
     expect(await shown()).toEqual([lfo.name, "No Emulator"]);
     const { text, scene: saved } = await editor.save();
-    expect(saved).toEqual({ ...scene, emulators: { knob: String(lfo.id) } } as Scene);
+    expect(saved).toEqual({ ...completed(scene), emulators: { knob: String(lfo.id) } } as Scene);
 
     // A visit later.
     await editor.load();
@@ -810,7 +816,7 @@ describe("the camera of a layer (#27)", () => {
     await editor.page.waitForFunction(() => document.querySelector("camera-select")!.textContent!.includes("not connected"));
     const missing = "Unknown camera (not connected)";
     expect(await cameraMenu(editor)).toEqual({ chosen: missing, options: ["Default camera", missing] });
-    expect((await editor.save()).scene).toEqual(withCamera({ cameraId: "elsewhere" }));
+    expect((await editor.save()).scene).toEqual(completed(withCamera({ cameraId: "elsewhere" })));
   });
 
   for (const [file, settings] of Object.entries({ "without the field": {}, "with an unknown camera": { cameraId: "elsewhere" } })) {
@@ -832,11 +838,100 @@ describe("the camera of a layer (#27)", () => {
       await noteCameras(editor);
       await openCamera(editor, { cameraId });
       await cameraRuns(editor, FAKE[0]);
-      expect((await editor.save()).scene).toEqual(withCamera({ cameraId }));
+      expect((await editor.save()).scene).toEqual(completed(withCamera({ cameraId })));
       await editor.page.waitForFunction(() => document.querySelectorAll("camera-select option").length >= 3);
       expect((await cameraMenu(editor)).chosen).toBe(chosen);
     });
   }
+});
+
+describe("the anchor and the angle of a layer (#17)", () => {
+  /** Red, green, blue and yellow quarters, 32 by 32 in a scene of 96 by 128, with the upper left corner in the middle. */
+  async function quarters(editor: Editor, settings: object = {}): Promise<Scene> {
+    const url = await editor.page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 40;
+      const context = canvas.getContext("2d")!;
+      ["#ff0000", "#00ff00", "#0000ff", "#ffff00"].forEach((colour, i) => {
+        context.fillStyle = colour;
+        context.fillRect((i % 2) * 20, Math.floor(i / 2) * 20, 20, 20);
+      });
+      return canvas.toDataURL();
+    });
+    const scene = parse("picture");
+    const picture = { ...scene.layers[1], scale: 0.25, anchorX: 0, anchorY: 0, imageHash: "quarters", ...settings };
+    return { ...scene, layers: [{ ...scene.layers[0], color: "#000000" }, picture], assets: { quarters: url }, duration: 1 };
+  }
+  const RED = [255, 0, 0, 255];
+  const GREEN = [0, 255, 0, 255];
+  const BLACK = [0, 0, 0, 255];
+
+  inEditor("are set, undone, redone, saved and exported", async (editor) => {
+    const scene = await quarters(editor, { anchorX: 0.5, anchorY: 0.5 });
+    const middle = await show(editor, scene);
+    expect([middle.at(40, 56), middle.at(56, 56)]).toEqual([RED, GREEN]);
+    await editor.page.click("layer-item .title");
+    const set = async (field: string, value: string) => {
+      await editor.set("layers-panel", field, value);
+      await editor.frames();
+      return editor.preview();
+    };
+    await set("anchorX", "0");
+    const corner = await set("anchorY", "0");
+    expect([corner.at(56, 72), corner.at(72, 72), corner.at(40, 56)]).toEqual([RED, GREEN, BLACK]);
+    const turned = await set("angle", "90");
+    expect([turned.at(40, 72), turned.at(40, 88), turned.at(72, 72)]).toEqual([RED, GREEN, BLACK]);
+
+    const { scene: saved } = await editor.save();
+    expect(saved.layers[1]).toMatchObject({ anchorX: 0, anchorY: 0, angle: 90, rotation: 0 });
+    expect((await editor.exportFrame()).differs(turned)).toBe(0);
+    await editor.click("Undo");
+    await editor.frames();
+    expect((await editor.preview()).differs(corner)).toBe(0);
+    for (let i = 0; i < 2; i++) await editor.click("Undo");
+    await editor.frames();
+    expect((await editor.preview()).differs(middle)).toBe(0);
+    expect((await editor.save()).scene).toEqual(completed(scene));
+    for (let i = 0; i < 3; i++) await editor.click("Redo");
+    await editor.frames();
+    expect((await editor.preview()).differs(turned)).toBe(0);
+    await editor.load();
+    expect((await show(editor, saved)).differs(turned)).toBe(0);
+  });
+
+  inEditor("follow signals, in the preview as in a sequence", async (editor) => {
+    // With 90 degrees per second.
+    const ring = { ...parse("modulator_ring").modulators[0], id: 91, name: "turn", valueA: 0, aFactor: 90, bFactor: 0 };
+    const scene = await quarters(editor);
+    scene.modulators = [{ ...ring, signaledFields: { valueA: "scene.elapsedTime" } }];
+    await show(editor, scene);
+    await editor.page.click("layer-item .title");
+    await editor.choose("layers-panel", "angle", "modulator.turn");
+    await editor.choose("layers-panel", "anchorX", "scene.elapsedRatio");
+    const sequence = await editor.exportSequence();
+    expect(sequence[0]!.at(56, 72)).toEqual(RED);
+    // After half a second it is turned by 45 degrees around the middle of its upper edge.
+    expect([sequence[15]!.at(48, 72), sequence[15]!.at(54, 77)]).not.toContainEqual(BLACK);
+    expect(sequence[15]!.at(56, 56)).toEqual(BLACK);
+    for (let i = 0; i < 15; i++) await editor.page.click("#skip-next");
+    await editor.frames();
+    expect((await editor.preview()).differs(sequence[15]!)).toBe(0);
+  });
+
+  inEditor("place a camera too", async (editor) => {
+    await editor.allowCamera();
+    await noteCameras(editor);
+    const scene = withCamera({ fillCanvas: false, scale: 0.25, panX: 1, panY: 1, anchorX: 0, anchorY: 0, angle: 180 });
+    scene.layers[0].color = "#ff00ff";
+    await editor.openFile(JSON.stringify(scene));
+    await cameraRuns(editor, "fake_device_0");
+    const NOTHING = [255, 0, 255, 255];
+    // 640 by 480, so 43 by 32 here.
+    while (String((await editor.preview()).at(90, 120)) === String(NOTHING)) await editor.frames();
+    const picture = await editor.preview();
+    for (const [x, y] of [[55, 98], [94, 98], [55, 126]] as const) expect(picture.at(x, y)).not.toEqual(NOTHING);
+    for (const [x, y] of [[50, 120], [90, 93], [5, 5]] as const) expect(picture.at(x, y)).toEqual(NOTHING);
+  });
 });
 
 describe("trails (#59)", () => {
