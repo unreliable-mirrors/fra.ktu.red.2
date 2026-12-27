@@ -34,6 +34,7 @@ import {
   RainbowHaloShader,
   PaletteRecolourShader,
   RecolourShader,
+  DualRecolourShader,
   RGBlendShader,
   ScrambleShader,
   StrobeShader,
@@ -160,6 +161,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "recolour":
           shaderState = RecolourShader.getDefaultState("editorScene");
+          break;
+        case "dual_recolour":
+          shaderState = DualRecolourShader.getDefaultState("editorScene");
           break;
         case "hnoise":
           shaderState = HNoiseShader.getDefaultState("editorScene");
