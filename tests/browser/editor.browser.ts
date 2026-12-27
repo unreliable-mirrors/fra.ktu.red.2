@@ -491,7 +491,7 @@ describe("File Info", () => {
     for (let i = 0; i < 3; i++) await editor.click("Undo");
     const { name, width, duration } = before.scene;
     expect(await editor.page.$$eval("#file-info-panel input", (inputs) => inputs.map((input) => input.value))).toEqual(
-      [name, width, before.scene.height, duration].map(String),
+      [name, width, before.scene.height, duration, 0].map(String),
     );
     expect((await editor.save()).scene).toEqual(before.scene);
   });
@@ -1093,6 +1093,69 @@ describe("trails (#59)", () => {
     const picture = await editor.preview();
     for (const place of [LEFT, RIGHT]) expect(picture.at(...place)).toEqual([255, 0, 0, 255]);
   });
+
+  inEditor("Trail fade ends a trail completely, and wipes nothing when it is set (#91)", async (editor) => {
+    await show(editor, await plain(editor, "red", { panX: 0.25 }));
+    await editor.takeOverClock();
+    await editor.pass(100, 30);
+    await editor.page.click("layer-item .title");
+    await editor.set("layers-panel", "panX", "0.75");
+    await editor.pass(2000, 30);
+    expect((await editor.exportFrame()).raw(...LEFT)).toEqual([255, 0, 0, 255]);
+
+    await editor.setInfo("Trail fade", 0.01);
+    await editor.pass(1000, 30);
+    const after = await editor.exportFrame();
+    expect(after.differs(after.seen)).toBe(0);
+    // 0.99 to the power of 30.
+    const [red, , , alpha] = after.raw(...LEFT);
+    expect([red, Math.abs(alpha! - 189) <= 3]).toEqual([255, true]);
+    for (let second = 0; second < 21; second++) await editor.pass(1000, 30);
+    const end = await editor.exportFrame();
+    expect(end.raw(...LEFT)).toEqual([0, 0, 0, 0]);
+    expect(end.raw(...RIGHT)).toEqual([255, 0, 0, 255]);
+
+    // With 1 there is none from the start.
+    await editor.setInfo("Trail fade", 1);
+    await editor.set("layers-panel", "panX", "0.25");
+    await editor.pass(1, 1);
+    expect((await editor.exportFrame()).raw(...RIGHT)).toEqual([0, 0, 0, 0]);
+  });
+
+  inEditor("with Trail fade every export shows what the preview does, on slow computers too (#91)", async (editor) => {
+    const moving = { signaledFields: { panX: "scene.elapsedRatio" } };
+    const scene = { ...(await plain(editor, FAINT)), trailFade: 0.05 };
+    const [faint] = scene.layers;
+    // One that stays above one that moves.
+    scene.layers = [{ ...faint, panY: 0.2, ...moving }, { ...faint, id: 90, panY: 0.8 }];
+    const STILL: Place = [48, 102];
+    await show(editor, scene);
+    const sequence = await editor.exportSequence();
+    // 5 % is added per step, and 9.75 % goes away.
+    const alpha = sequence[30]!.raw(...STILL)[3]!;
+    expect(Math.abs(alpha - 255 * 0.05 * ((1 - 0.9025 ** 31) / 0.0975))).toBeLessThan(6);
+
+    const { pictures } = await editor.exportGif();
+    expect(Math.abs(pictures[2]!.at(...STILL)[0]! - sequence[32]!.at(...STILL)[0]!)).toBeLessThan(8);
+    const [end] = await editor.exportVideo(60);
+    // Without the fade it would be above 200.
+    expect(end!.at(...STILL)[0]!).toBeWithin(100, alpha + 8);
+
+    await editor.takeOverClock();
+    const seen: Picture[] = [];
+    for (const framesPerSecond of [30, 2]) {
+      await clearTrails(editor);
+      await editor.pass(1, 1);
+      await editor.pass(1000, framesPerSecond);
+      seen.push(await editor.preview());
+    }
+    expect(Math.abs(seen[0]!.at(...STILL)[0]! - seen[1]!.at(...STILL)[0]!)).toBeLessThanOrEqual(1);
+    await clearTrails(editor);
+    await editor.pass(1, 1);
+    await editor.page.click("#play-pause");
+    await editor.pass(1000, 60);
+    expect((await editor.preview()).differs(sequence[30]!)).toBe(0);
+  });
 });
 
 describe("trails under a background with alpha (#90)", () => {
@@ -1180,14 +1243,39 @@ describe("trails under a background with alpha (#90)", () => {
     expect((await editor.preview()).differs(sequence[60]!)).toBe(0);
   });
 
+  const withoutFloats = () => {
+    const original = WebGL2RenderingContext.prototype.getExtension as Function;
+    (WebGL2RenderingContext.prototype as any).getExtension = function (name: string) {
+      return name === "EXT_float_blend" ? null : original.call(this, name);
+    };
+  };
+
+  inEditor("without floats Trail fade leaves no ghost either, and hidden trails wait (#91)", async (editor) => {
+    await editor.page.evaluateOnNewDocument(withoutFloats);
+    await editor.load();
+    const scene = await fading(editor, "#000000", 1);
+    await show(editor, { ...scene, layers: scene.layers.slice(1), trailFade: 0.01 });
+    await editor.takeOverClock();
+    await editor.pass(100, 30);
+    await hideShape(editor);
+    await editor.pass(1000, 30);
+    const each = await editor.exportFrame();
+    expect(each.raw(...PLACES[0]!)[3]!).toBeWithin(120, 230);
+    // The right half waits meanwhile.
+    await editor.setInfo("Width", 48);
+    for (let second = 0; second < 8; second++) await editor.pass(1000, 2);
+    await editor.setInfo("Width", 96);
+    await editor.pass(1, 1);
+    const half = await editor.exportFrame();
+    expect(half.raw(...PLACES[0]!)).toEqual([0, 0, 0, 0]);
+    expect(half.raw(...PLACES[1]!)[3]!).toBeWithin(100, 230);
+    for (let second = 0; second < 8; second++) await editor.pass(1000, 30);
+    expect((await editor.exportFrame()).raw(...PLACES[1]!)).toEqual([0, 0, 0, 0]);
+  });
+
   // The first can't do it, and the second says that it can.
   for (const [card, prepare] of [
-    ["without floats", () => {
-      const original = WebGL2RenderingContext.prototype.getExtension as Function;
-      (WebGL2RenderingContext.prototype as any).getExtension = function (name: string) {
-        return name === "EXT_float_blend" ? null : original.call(this, name);
-      };
-    }],
+    ["without floats", withoutFloats],
     ["that draws nothing into floats", () => {
       const original = WebGL2RenderingContext.prototype.readPixels as Function;
       (WebGL2RenderingContext.prototype as any).readPixels = function (...args: any[]) {

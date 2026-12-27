@@ -9,6 +9,7 @@ import { PlaybackControlsComponent } from "./components/playback_controls";
 import { executeCommand } from "../../../ktu/helpers/commands_manager";
 import { ResizeCanvasCommand } from "../../commands/resize_canvas_command";
 import { SetSceneFieldCommand } from "../../commands/set_scene_field_command";
+import { getTrailFade } from "../../helpers/trail_fade";
 import { keyboardShortcuts } from "../../../ktu/helpers/keyboard_shortcuts";
 
 const FIELDS = ["name", "width", "height", "duration"] as const;
@@ -52,6 +53,12 @@ class FileInfoPanel extends KTUComponent {
       if (input && input !== document.activeElement) {
         input.value = String(scene[field]);
       }
+    }
+    const trailFade = this.querySelector<HTMLInputElement>(
+      'input[name="trailFade"]',
+    );
+    if (trailFade && trailFade !== document.activeElement) {
+      trailFade.value = String(getTrailFade());
     }
   };
 
@@ -107,6 +114,24 @@ class FileInfoPanel extends KTUComponent {
         </div>
         <h3>Playback</h3>
         <PlaybackControlsComponent binding="instances.editorScene.playing" />
+        <div>
+          <span>Trail fade: </span>
+          <input
+            type="number"
+            name="trailFade"
+            min="0"
+            max="1"
+            step="0.01"
+            value={getTrailFade()}
+            oninput={(e) => {
+              this.onTrailFadeChange((e.target as HTMLInputElement).value);
+            }}
+            onblur={(e) => {
+              // What was typed can be empty, or more than there is.
+              (e.target as HTMLInputElement).value = String(getTrailFade());
+            }}
+          ></input>
+        </div>
       </div>
     );
   }
@@ -152,6 +177,16 @@ class FileInfoPanel extends KTUComponent {
       return;
     }
     executeCommand(new SetSceneFieldCommand("duration", duration));
+  }
+
+  onTrailFadeChange(value: string) {
+    const fade = parseFloat(value);
+    if (Number.isNaN(fade)) {
+      return;
+    }
+    executeCommand(
+      new SetSceneFieldCommand("trailFade", Math.min(Math.max(fade, 0), 1)),
+    );
   }
 }
 

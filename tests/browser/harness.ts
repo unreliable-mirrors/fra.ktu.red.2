@@ -30,6 +30,8 @@ export type Scene = {
   width: number;
   height: number;
   duration: number;
+  /** Older files lack it. */
+  trailFade?: number;
   layers: any[];
   shaders: any[];
   modulators: any[];
@@ -220,7 +222,7 @@ export class Editor {
   }
 
   /** Types into a field of File Info. */
-  async setInfo(field: "Name" | "Width" | "Height" | "Duration", value: string | number) {
+  async setInfo(field: "Name" | "Width" | "Height" | "Duration" | "Trail fade", value: string | number) {
     await this.page.$$eval(
       "#file-info-panel > div",
       (rows, field, value) => {

@@ -1,9 +1,10 @@
-import { resetScene, store } from "./scene";
+import { resetScene, savedScene, scene, store } from "./scene";
 import { AddLayerCommand } from "../../src/editor/commands/layers/add_layer_command";
 import { SetLayerFieldCommand } from "../../src/editor/commands/layers/set_layer_field_command";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { EventDispatcher } from "fra.ktu.red-component";
-import { executeCommand } from "../../src/ktu/helpers/commands_manager";
+import { executeCommand, redoCommand, undoCommand } from "../../src/ktu/helpers/commands_manager";
+import { getTrailFade } from "../../src/editor/helpers/trail_fade";
 import { AddShaderCommand } from "../../src/editor/commands/shaders/add_shader_command";
 import { ActivateThingCommand } from "../../src/editor/commands/activate_thing_command";
 import { NewStateCommand } from "../../src/editor/commands/new_state_command";
@@ -137,6 +138,52 @@ describe("the number fields of a shader", () => {
   test("the arrows of twist go below 0 (#78)", () => {
     expect(Number(input("twist").min)).toBeLessThan(0);
     expect(input("arms").min).toBe("0");
+  });
+});
+
+describe("Trail fade (#91)", () => {
+  let ui: Element;
+  beforeEach(() => {
+    resetScene();
+    ui = EditorUIComponent({});
+    document.body.appendChild(ui);
+  });
+  afterEach(() => ui.remove());
+
+  const input = () => ui.querySelector<HTMLInputElement>('input[name="trailFade"]')!;
+  const type = (value: string) => {
+    input().value = value;
+    input().dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const seen = () => [input().value, getTrailFade()];
+
+  test("a scene without it has 0, and keeps up with undo, New File and Open File", () => {
+    expect(scene()).not.toHaveProperty("trailFade");
+    expect(seen()).toEqual(["0", 0]);
+    type("0.05");
+    expect(savedScene()).toHaveProperty("trailFade", 0.05);
+    undoCommand();
+    expect(seen()).toEqual(["0", 0]);
+    expect(scene()).not.toHaveProperty("trailFade");
+    redoCommand();
+    expect(seen()).toEqual(["0.05", 0.05]);
+    const file = { ...savedScene(), trailFade: 0.2 };
+    executeCommand(new NewStateCommand());
+    expect(seen()).toEqual(["0", 0]);
+    executeCommand(new NewStateCommand(file));
+    expect(seen()).toEqual(["0.2", 0.2]);
+  });
+
+  test("stays between 0 and 1, whatever is typed or in a file", () => {
+    for (const [typed, fade] of [["7", 1], ["", 1], ["-1", 0]] as const) {
+      type(typed);
+      input().dispatchEvent(new Event("blur"));
+      expect(seen()).toEqual([String(fade), fade]);
+    }
+    for (const [held, fade] of [[-1, 0], [7, 1], ["0.5", 0], [null, 0]]) {
+      store.setStore("editorScene.trailFade", held);
+      expect(getTrailFade()).toBe(fade as number);
+    }
   });
 });
 
