@@ -6,10 +6,12 @@ import {
 } from "fra.ktu.red-component";
 import { SceneState } from "fra.ktu.red-component";
 import { PlaybackControlsComponent } from "./components/playback_controls";
+import { RunningRecordingsComponent } from "./components/running_recordings";
 import { executeCommand } from "../../../ktu/helpers/commands_manager";
 import { ResizeCanvasCommand } from "../../commands/resize_canvas_command";
 import { SetSceneFieldCommand } from "../../commands/set_scene_field_command";
 import { getTrailFade } from "../../helpers/trail_fade";
+import { clearTrails } from "../../helpers/trails";
 import { keyboardShortcuts } from "../../../ktu/helpers/keyboard_shortcuts";
 
 const FIELDS = ["name", "width", "height", "duration"] as const;
@@ -114,6 +116,11 @@ class FileInfoPanel extends KTUComponent {
         </div>
         <h3>Playback</h3>
         <PlaybackControlsComponent binding="instances.editorScene.playing" />
+        {/* Not in the controls, which are drawn again at each play and pause. */}
+        <RunningRecordingsComponent />
+        <button id="clear-trails" onclick={() => clearTrails()}>
+          Clear trails
+        </button>
         <div>
           <span>Trail fade: </span>
           <input

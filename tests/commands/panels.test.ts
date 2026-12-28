@@ -10,6 +10,7 @@ import { ActivateThingCommand } from "../../src/editor/commands/activate_thing_c
 import { ToggleShaderCommand } from "../../src/editor/commands/shaders/toggle_shader_command";
 import { NewStateCommand } from "../../src/editor/commands/new_state_command";
 import { EditorUIComponent } from "../../src/editor/ui/editor_ui";
+import { formatSeconds } from "../../src/editor/ui/panels/components/running_recordings";
 
 /**
  * The parts of a replaced scene are announced in the order in which somebody first listened to
@@ -279,6 +280,10 @@ describe("Trail fade (#91)", () => {
       expect(getTrailFade()).toBe(fade as number);
     }
   });
+});
+
+test("the time of a running recording is in minutes and seconds (#104)", () => {
+  expect([0, 9, 12, 59, 60, 61, 600].map(formatSeconds)).toEqual(["0:00", "0:09", "0:12", "0:59", "1:00", "1:01", "10:00"]);
 });
 
 test("the editor and the library use the same pixi.js", async () => {

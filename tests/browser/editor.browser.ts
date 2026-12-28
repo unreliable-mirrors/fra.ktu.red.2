@@ -1197,6 +1197,124 @@ describe("recording a camera layer (#14)", () => {
   });
 });
 
+describe("the recordings that run, beside the playback buttons (#104)", () => {
+  /** Two camera layers, of which the second has a long name. */
+  const NAMES = ["camera_1", "a_camera_with_a_name_that_is_much_longer_than_the_panel_is_wide"];
+  const openTwoCameras = async (editor: Editor) => {
+    await editor.allowCamera();
+    const scene = withCamera({ fillCanvas: false, scale: 0.5 });
+    scene.layers.push({ ...scene.layers[1], id: 6, name: NAMES[1], panX: 0.5 });
+    await editor.openFile(JSON.stringify(scene));
+  };
+  const select = (editor: Editor, name: string) =>
+    editor.page.evaluate((name) => {
+      [...document.querySelectorAll<HTMLElement>("layer-item .title")].find((title) => title.textContent === name)!.click();
+    }, name);
+  /** Selects the layer, starts its recording, and selects the background. */
+  const record = async (editor: Editor, name: string) => {
+    await select(editor, name);
+    await takePictureIs(editor, "");
+    await editor.click("Record", "record-button");
+    await select(editor, "background_1");
+    await editor.page.waitForFunction(() => !document.querySelector("record-button"));
+  };
+  const shown = (editor: Editor) =>
+    editor.page.$$eval("running-recordings .running-recording", (entries) =>
+      entries.map((entry) => ({
+        time: entry.querySelector(".running-time")!.textContent!,
+        label: entry.querySelector("button")!.getAttribute("aria-label"),
+        name: entry.querySelector<HTMLElement>(".layer-name")!.checkVisibility() ? entry.querySelector(".layer-name")!.textContent : "",
+      })),
+    );
+  const runs = (editor: Editor, count: number) =>
+    editor.page.waitForFunction(
+      (count) => {
+        const times = [...document.querySelectorAll("running-recordings .running-time")].map((time) => time.textContent!);
+        return times.length === count && times.every((time) => /^0:0[1-9]$|^0:[1-5]\d$/.test(time));
+      },
+      {},
+      count,
+    );
+  const sizes = (editor: Editor) =>
+    editor.page.evaluate(() =>
+      ["#file-info-panel", "#skip-previous", "#stop", "#skip-next"].map((selector) => {
+        const { x, y, width } = document.querySelector(selector)!.getBoundingClientRect();
+        return [x, y, width];
+      }),
+    );
+  const height = (editor: Editor) => editor.page.$eval("running-recordings", (element) => element.getBoundingClientRect().height);
+
+  inEditorAlone("each is shown and stopped whatever is selected, and is gone when it is a layer", async (editor) => {
+    await openTwoCameras(editor);
+    await editor.stopPlayback();
+    expect(await shown(editor)).toEqual([]);
+    expect(await height(editor)).toBe(0);
+    const before = await sizes(editor);
+
+    await record(editor, NAMES[0]!);
+    await runs(editor, 1);
+    expect(await shown(editor)).toEqual([{ time: expect.any(String), label: "Stop recording camera_1", name: "" }]);
+    expect(await sizes(editor)).toEqual(before);
+    await record(editor, NAMES[1]!);
+    await runs(editor, 2);
+    expect(await shown(editor)).toMatchObject(NAMES.map((name) => ({ label: `Stop recording ${name}`, name })));
+    expect(await sizes(editor)).toEqual(before);
+    expect(await editor.history()).toEqual([]);
+
+    // The button stays the same one while the time goes on and the scene plays.
+    const second = (await editor.page.$$("running-recordings button"))[1]!;
+    await editor.page.click("#play-pause");
+    await editor.page.click("running-recordings button");
+    await editor.page.waitForFunction(() => document.querySelectorAll("layer-item").length === 4);
+    await editor.page.waitForFunction(() => document.querySelectorAll("running-recordings button").length === 1);
+    expect(await shown(editor)).toMatchObject([{ label: `Stop recording ${NAMES[1]}`, name: "" }]);
+    expect(await second.evaluate((button) => button.isConnected && !(button as HTMLButtonElement).disabled)).toBe(true);
+    // What was selected stays so.
+    expect(await editor.page.$("record-button")).toBeNull();
+
+    await second.click();
+    await editor.page.waitForFunction(() => document.querySelectorAll("layer-item").length === 5);
+    await editor.page.waitForFunction(() => !document.querySelector(".running-recording"));
+    expect(await height(editor)).toBe(0);
+    expect(await editor.history()).toEqual(["CameraToLayer", "CameraToLayer"]);
+    const { scene } = await editor.save();
+    expect(scene.layers.map((layer) => layer.type)).toEqual(["background", "camera", "video", "camera", "video"]);
+  });
+
+  inEditorAlone("one that ends during an export says that it is being saved, and one whose layer is deleted goes too", async (editor) => {
+    await openTwoCameras(editor);
+    await editor.setInfo("Duration", 1);
+    await record(editor, NAMES[0]!);
+    await runs(editor, 1);
+    // The time is up in the middle of the export.
+    await editor.page.evaluate(() => {
+      setInterval(() => {
+        const entry = document.querySelector<HTMLElement>(".running-recording");
+        if (entry?.dataset.status !== "saving" || !document.querySelector(".export-overlay:not(.hidden)")) return;
+        (window as any).saving = [entry.querySelector(".running-time")!.textContent, entry.querySelector("button")!.disabled];
+      }, 5);
+    });
+    const exporting = editor.exportSequence();
+    await editor.page.waitForSelector(".export-overlay:not(.hidden)");
+    await editor.page.evaluate(() => {
+      const original = performance.now;
+      performance.now = () => original.call(performance) + 60_000;
+    });
+    expect(await exporting).toHaveLength(30);
+    expect(await editor.page.evaluate(() => (window as any).saving)).toEqual(["saving", true]);
+    await editor.page.waitForFunction(() => document.querySelectorAll("layer-item").length === 4);
+    await editor.page.waitForFunction(() => !document.querySelector(".running-recording"));
+
+    await record(editor, NAMES[1]!);
+    await runs(editor, 1);
+    await select(editor, NAMES[1]!);
+    await editor.page.waitForSelector("record-button");
+    await editor.page.click("layer-item:has(record-button) .header .icons span:last-child");
+    await editor.page.waitForFunction(() => !document.querySelector(".running-recording"));
+    expect((await editor.history()).slice(0, 2)).toEqual(["CameraToLayer", "RemoveLayer"]);
+  });
+});
+
 describe("the anchor and the angle of a layer (#17)", () => {
   /** Red, green, blue and yellow quarters, 32 by 32 in a scene of 96 by 128, with the upper left corner in the middle. */
   async function quarters(editor: Editor, settings: object = {}): Promise<Scene> {

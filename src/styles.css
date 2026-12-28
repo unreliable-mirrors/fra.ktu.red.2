@@ -512,6 +512,43 @@ camera-select select {
   width: 180px;
 }
 
+/* As wide as the panel is without it: a long name is cut off. */
+running-recordings {
+  display: block;
+  width: 0;
+  min-width: 100%;
+}
+.running-recording {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.running-recording .dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: #ff3333;
+}
+.running-recording:not([data-status="recording"]) .dot {
+  opacity: 0.5;
+}
+/* Room for "starting", so that the button stays where it is. */
+.running-recording .running-time {
+  flex: none;
+  width: 62px;
+  font-variant-numeric: tabular-nums;
+}
+.running-recording button {
+  flex: none;
+}
+.running-recording .layer-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .layerItem .settings {
   display: none;
 }

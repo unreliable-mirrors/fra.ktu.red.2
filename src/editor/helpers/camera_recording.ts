@@ -119,6 +119,10 @@ class Recording {
       );
   }
 
+  get layerName(): string {
+    return this.last.layer.name;
+  }
+
   /** So many whole ones. */
   get seconds(): number {
     return Math.floor((performance.now() - this.startedAt) / 1000);
@@ -216,6 +220,19 @@ export const recordingOf = (
   layerId: number,
 ): Readonly<Pick<Recording, "status" | "seconds">> | undefined =>
   recordings.get(layerId);
+
+export type RunningRecording = Readonly<
+  Pick<Recording, "status" | "seconds" | "layerName">
+> & { layerId: number };
+
+/** All of them, the oldest first, also those that are about to become a layer. */
+export const runningRecordings = (): RunningRecording[] =>
+  [...recordings].map(([layerId, { status, seconds, layerName }]) => ({
+    layerId,
+    layerName,
+    status,
+    seconds,
+  }));
 
 /** Does nothing while there is no picture, or the layer is recorded already. */
 export const startRecording = (layer: DisplayLayerState): void => {
