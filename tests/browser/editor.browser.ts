@@ -42,6 +42,9 @@ function inEditor(name: string, run: (editor: Editor) => Promise<void>, start: t
  */
 const inEditorAlone: typeof inEditor = (name, run) => inEditor(name, run, test.serial);
 
+/** In the middle of a frame of a video, as a time that is just between two can be either. */
+const during = (frame: number) => (frame + 0.5) / 30;
+
 /** Noise comes out differently for a few pixels, as its coordinates are rounded differently. */
 const SAME = 0.005;
 
@@ -248,7 +251,7 @@ describe("working", () => {
   });
 
   // Two flashes per second and 30 frames: one in every 15 frames, and it begins half a frame before number 8.
-  inEditorAlone("a strobe flashes in the same frames of the preview, a sequence and a GIF, and in a video", async (editor) => {
+  inEditorAlone("a strobe flashes in the same frames of the preview, a sequence, a GIF and a video", async (editor) => {
     const scene = parse("shader_strobe");
     scene.layers[1].shaders = [];
     const plain = await show(editor, { ...scene, shaders: [] });
@@ -266,9 +269,12 @@ describe("working", () => {
     // The first, middle and last one.
     expect(pictures.map(isFlash)).toEqual([0, 15, 29].map(flashing));
 
-    // It is recorded while it plays, and a busy computer leaves frames out: even a whole flash, but not all of them.
-    const [first, ...later] = await editor.exportVideo(0, 0.3, 0.4, 0.5, 0.8, 0.9, 1, 60);
     const isLight = (picture: Picture) => picture.at(4, 4)[0]! > 200;
+    const frames = [0, 7, 8, 14, 15, 22, 23, 29];
+    expect((await editor.exportVideo(...frames.map(during))).map(isLight)).toEqual(frames.map(flashing));
+
+    // Recorded while it plays, a busy computer leaves frames out: even a whole flash, but not all of them.
+    const [first, ...later] = await editor.recordVideo(0, 0.3, 0.4, 0.5, 0.8, 0.9, 1, 60);
     expect(isLight(first!)).toBe(false);
     expect(later.some(isLight)).toBe(true);
 
@@ -1410,6 +1416,173 @@ describe("the anchor and the angle of a layer (#17)", () => {
   });
 });
 
+describe("Export Video, frame by frame (#85)", () => {
+  /** A white bar over the whole height, which moves from the left to the right. */
+  const moving = async (editor: Editor, settings: object = {}): Promise<Scene> => {
+    const bar = await editor.page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 20;
+      canvas.height = 400;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = "white";
+      context.fillRect(0, 0, 20, 400);
+      return canvas.toDataURL();
+    });
+    const scene = parse("picture");
+    Object.assign(scene.layers[0], { color: "#0000ff" });
+    Object.assign(scene.layers[1], { imageHash: "bar", scale: 1, signaledFields: { panX: "scene.elapsedRatio" } });
+    return { ...scene, assets: { bar }, duration: 1.2, ...settings };
+  };
+  /** The centre of the bar. A video has colours at half the size, so its edges are blurred, and the rest has a little red. */
+  const place = (picture: Picture): number => {
+    const bar = [...Array(picture.width).keys()].filter((x) => picture.at(x, 60)[0]! > 127);
+    return (bar[0]! + bar.at(-1)!) / 2;
+  };
+  /** How many pictures the index of an MP4 file has, and how many of them playing can start at. */
+  const counts = (content: Buffer) =>
+    [["stsz", 12], ["stss", 8]].map(([name, at]) => content.readUInt32BE(content.indexOf(name!) + Number(at)));
+  /** Counts what isn't closed, and sees to it that each frame of the export takes longer than it is shown. */
+  const watch = (editor: Editor) =>
+    editor.page.evaluate(() => {
+      const open = ((window as any).open = { frames: 0, encoders: 0 });
+      const Frame = VideoFrame;
+      (window as any).VideoFrame = class extends Frame {
+        constructor(...args: ConstructorParameters<typeof Frame>) {
+          super(...args);
+          open.frames++;
+          const until = performance.now() + 60;
+          while (performance.now() < until);
+        }
+        close() {
+          super.close();
+          open.frames--;
+        }
+      };
+      const Encoder = VideoEncoder;
+      (window as any).VideoEncoder = class extends Encoder {
+        constructor(init: VideoEncoderInit) {
+          super({ ...init, error: (error) => (open.encoders--, init.error(error)) });
+          open.encoders++;
+        }
+        close() {
+          super.close();
+          open.encoders--;
+        }
+      };
+    });
+  const open = (editor: Editor) => editor.page.evaluate(() => (window as any).open);
+
+  inEditor("a slow computer leaves out no frame, and each is at its time", async (editor) => {
+    await show(editor, await moving(editor));
+    const sequence = await editor.exportSequence();
+    expect(sequence).toHaveLength(36);
+    await watch(editor);
+    const file = await editor.videoFile();
+    expect(await open(editor)).toEqual({ frames: 0, encoders: 0 });
+    expect(file.name).toEndWith(".mp4");
+    expect(counts(file.content)).toEqual([36, 1]);
+    const shown = [0, 1, 2, 9, 10, 17, 18, 25, 26, 33, 34, 35];
+    const { duration, pictures } = await editor.playVideo(file, ...shown.map(during));
+    expect(duration).toBeCloseTo(1.2, 2);
+    // It moves by 2.7 pixels per frame, except where it is cut off.
+    shown.forEach((frame, i) => {
+      const expected = place(sequence[frame]!);
+      expect([frame, Math.abs(place(pictures[i]!) - expected) < 0.7]).toEqual([frame, true]);
+      expect(pictures[i]!.at(expected < 48 ? 90 : 5, 60)[2]!).toBeGreaterThan(235);
+    });
+  });
+
+  inEditor("a longer one can start in the middle, and the progress is by frame", async (editor) => {
+    await show(editor, await moving(editor, { duration: 4.5 }));
+    await editor.page.evaluate(() => {
+      const texts: Set<string> = ((window as any).texts = new Set<string>());
+      setInterval(() => {
+        const text = document.querySelector(".export-overlay-subtitle")?.textContent;
+        if (text) texts.add(text);
+      }, 5);
+    });
+    expect(counts((await editor.videoFile()).content)).toEqual([135, 3]);
+    const texts = await editor.page.evaluate(() => [...(window as any).texts] as string[]);
+    expect(texts.length).toBeGreaterThan(20);
+    expect(texts.filter((text) => !/^Capturing frame \d+\/135$/.test(text))).toEqual([]);
+  });
+
+  for (const codec of ["what the browser has", "VP9"]) {
+    inEditor(`an odd size gets one more column and row, and nothing is late: ${codec}`, async (editor) => {
+      await show(editor, await moving(editor, { width: 97, height: 127 }));
+      if (codec === "VP9") {
+        await editor.page.evaluate(() => {
+          const original = VideoEncoder.isConfigSupported;
+          VideoEncoder.isConfigSupported = async (config) =>
+            config.codec.startsWith("vp09") ? original.call(VideoEncoder, config) : { supported: false, config };
+        });
+      }
+      const sequence = await editor.exportSequence();
+      const frames = [0, 3, 12, 20, 30];
+      const pictures = await editor.exportVideo(...frames.map(during));
+      frames.forEach((frame, i) => {
+        const picture = pictures[i]!;
+        expect([picture.width, picture.height]).toEqual([98, 128]);
+        expect([frame, Math.abs(place(picture) - place(sequence[frame]!)) < 0.7]).toEqual([frame, true]);
+      });
+      const corner = pictures[2]!.at(97, 127);
+      [0, 0, 255].forEach((value, i) => expect(Math.abs(corner[i]! - value)).toBeLessThan(25));
+    });
+  }
+
+  inEditor("a size that H.264 doesn't have is no problem", async (editor) => {
+    await show(editor, await moving(editor, { width: 8, height: 6, duration: 0.2 }));
+    const file = await editor.videoFile();
+    const { pictures } = await editor.playVideo(file, during(3));
+    expect([pictures[0]!.width, pictures[0]!.height]).toEqual([8, 6]);
+  });
+
+  inEditor("an encoder that breaks ends the export, and the editor goes on", async (editor) => {
+    await show(editor, await moving(editor));
+    for (let i = 0; i < 10; i++) await editor.page.click("#skip-next");
+    await editor.frames();
+    const before = await editor.preview();
+    await watch(editor);
+    await editor.page.evaluate(() => {
+      const original = VideoEncoder.prototype.encode;
+      let count = 0;
+      VideoEncoder.prototype.encode = function (...args) {
+        // The first one is the trial.
+        if (++count === 12) throw new Error("The encoder broke.");
+        return original.apply(this, args);
+      };
+    });
+    await editor.click("Export Video");
+    await editor.page.waitForSelector(".export-overlay:not(.hidden)");
+    await editor.exportEnded();
+    expect(editor.errors.splice(0).join()).toContain("The encoder broke.");
+    expect(await open(editor)).toEqual({ frames: 0, encoders: 0 });
+    expect((await editor.preview()).differs(before)).toBe(0);
+    expect(counts((await editor.videoFile()).content)[0]).toBe(36);
+  });
+
+  inEditorAlone("without a way to encode it is recorded", async (editor) => {
+    await show(editor, await moving(editor, { duration: 3 }));
+    // First there is no encoder, and then one that only says that it works.
+    const [start, end] = await editor.recordVideo(0, 60);
+    expect(place(start!)).toBeLessThan(48);
+    expect(place(end!)).toBeGreaterThan(60);
+    await editor.page.evaluate(() => {
+      VideoEncoder.prototype.encode = () => {
+        throw new Error("It doesn't work.");
+      };
+      new MutationObserver(() => {
+        const text = document.querySelector(".export-overlay-subtitle")?.textContent;
+        if (text?.startsWith("Recording video")) (window as any).isRecording = true;
+      }).observe(document.querySelector("#uiContainer")!, { childList: true, subtree: true });
+    });
+    const [first, last] = await editor.exportVideo(0, 60);
+    expect(await editor.page.evaluate(() => (window as any).isRecording)).toBe(true);
+    expect(place(first!)).toBeLessThan(48);
+    expect(place(last!)).toBeGreaterThan(60);
+  });
+});
+
 describe("trails (#59)", () => {
   /** A picture of one colour, by itself on a scene without a background. */
   async function plain(editor: Editor, colour: string, settings: object = {}): Promise<Scene> {
@@ -1459,10 +1632,15 @@ describe("trails (#59)", () => {
     expect(count).toBe(33);
     [0, 16, 32].forEach((frame, i) => expect(Math.abs(pictures[i]!.at(...CENTRE)[0]! - levels[frame]!)).toBeLessThan(8));
 
-    // It is recorded while it plays, and compressed. A busy computer leaves frames out, but never builds up faster.
+    const shown = [0, 5, 16, 30, 32];
+    (await editor.exportVideo(...shown.map(during))).forEach((picture, i) =>
+      expect(Math.abs(picture.at(...CENTRE)[0]! - levels[shown[i]!]!)).toBeLessThan(6),
+    );
+
+    // Recorded while it plays, and compressed. A busy computer leaves frames out, but never builds up faster.
     // The first recorder of a visit is slow, and the next ones could catch what was on the canvas before.
     for (let i = 0; i < 3; i++) {
-      const [start, end] = await editor.exportVideo(0, 60);
+      const [start, end] = await editor.recordVideo(0, 60);
       expect(start!.at(...CENTRE)[0]!).toBeWithin(5, levels[4]!);
       expect(end!.at(...CENTRE)[0]!).toBeWithin(levels[16]!, levels[32]! + 6);
     }
@@ -1770,9 +1948,11 @@ describe("trails (#59)", () => {
 
     const { pictures } = await editor.exportGif();
     expect(Math.abs(pictures[2]!.at(...STILL)[0]! - sequence[32]!.at(...STILL)[0]!)).toBeLessThan(8);
-    // Longer, as the last picture that a slow computer gets into a video can be much older than its end.
+    const [last] = await editor.exportVideo(during(32));
+    expect(Math.abs(last!.at(...STILL)[0]! - sequence[32]!.at(...STILL)[0]!)).toBeLessThan(6);
+    // Longer, as the last picture that a slow computer gets into a recorded video can be much older than its end.
     await show(editor, { ...scene, duration: 3 });
-    const [end] = await editor.exportVideo(60);
+    const [end] = await editor.recordVideo(60);
     // It ends up at 131, and without the fade it would be above 200.
     expect(end!.at(...STILL)[0]!).toBeWithin(100, 145);
     await show(editor, scene);
@@ -1814,9 +1994,11 @@ describe("trails (#59)", () => {
     expect(before.differs(sequence[15]!)).toBe(0);
     const { pictures } = await editor.exportGif();
     isNear(levels(pictures[2]!), levels(sequence[32]!), 8);
-    // On a slow computer the copies are made late, and the shape can hide much of them at one moment, but not at each.
+    const [encoded] = await editor.exportVideo(during(30));
+    isNear(levels(encoded!), levels(sequence[30]!), 8);
+    // In a recording on a slow computer the copies are made late, and the shape can hide much of them at one moment, but not at each.
     // A copy is 19 pixels wide.
-    const copied = (await editor.exportVideo(0.5, 0.7, 0.9, 60)).map((picture) => {
+    const copied = (await editor.recordVideo(0.5, 0.7, 0.9, 60)).map((picture) => {
       const row = Array.from({ length: 96 }, (_, x) => picture.at(x, 64)[0]!);
       return row.filter((level) => level >= 100 && level < 160).length;
     });
@@ -1855,8 +2037,10 @@ describe("trails (#59)", () => {
     expect(before.differs(sequence[15]!)).toBe(0);
     const { pictures } = await editor.exportGif();
     expect(lit(pictures[2]!)).toEqual(lit(sequence[32]!));
-    // It is 19 pixels wide, so more than that means two places. A slow computer can leave some moments out.
-    const widths = (await editor.exportVideo(0.5, 0.7, 0.9, 60)).map(width);
+    const [encoded] = await editor.exportVideo(during(30));
+    expect(lit(encoded!)).toEqual(lit(sequence[30]!));
+    // It is 19 pixels wide, so more than that means two places. A recording on a slow computer can leave some moments out.
+    const widths = (await editor.recordVideo(0.5, 0.7, 0.9, 60)).map(width);
     expect(Math.max(...widths)).toBeGreaterThan(25);
     expect((await editor.preview()).differs(before)).toBe(0);
 

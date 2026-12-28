@@ -3,6 +3,7 @@ import { type Sprite, VideoSource } from "pixi.js";
 import { FRAME_RATE, getPreview, type Recording } from "./trails";
 import JSZip from "jszip";
 import GIF from "gif.js";
+import { FrameEncoder, findVideoConfig, type VideoConfig } from "./encode_video";
 
 const gifWorkerUrl = new URL(
   "../../assets/gif.worker.js",
@@ -221,6 +222,62 @@ const saveVideo = async (
   sceneStateId: string,
   application: PixiApp,
   recording: Recording,
+  totalFrames: number,
+): Promise<void> => {
+  const { state } = getSceneExportContext(sceneStateId);
+  const { width, height } = application.canvas as HTMLCanvasElement;
+  const config = await findVideoConfig(
+    width,
+    height,
+    calcVideoBitrate(width, height),
+  );
+  if (!config) {
+    await recordVideo(sceneStateId, application, recording);
+    return;
+  }
+
+  const video = await encodeVideo(
+    sceneStateId,
+    application,
+    recording,
+    totalFrames,
+    config,
+  );
+  const url = URL.createObjectURL(video);
+  try {
+    downloadUrl(`${state.name}.mp4`, url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};
+
+const encodeVideo = async (
+  sceneStateId: string,
+  application: PixiApp,
+  recording: Recording,
+  totalFrames: number,
+  config: VideoConfig,
+): Promise<Blob> => {
+  const encoder = new FrameEncoder(application.canvas, config);
+  try {
+    for (let frameIndex = 0; frameIndex < totalFrames; frameIndex++) {
+      await addFrame(sceneStateId, recording, frameIndex);
+      await encoder.addFrame();
+      console.log(
+        `[export] ${sceneStateId} video frame ${frameIndex + 1}/${totalFrames} finished`,
+      );
+    }
+    return await encoder.finish();
+  } finally {
+    encoder.close();
+  }
+};
+
+/** For browsers that can't encode frame by frame. A slow computer leaves some of them out. */
+const recordVideo = async (
+  sceneStateId: string,
+  application: PixiApp,
+  recording: Recording,
 ): Promise<void> => {
   const { state } = getSceneExportContext(sceneStateId);
   const canvas = application.canvas as HTMLCanvasElement;
@@ -233,6 +290,11 @@ const saveVideo = async (
   const videoBitsPerSecond = calcVideoBitrate(state.width, state.height);
   const options = { mimeType, videoBitsPerSecond };
 
+  // The progress is by time and not by frame then.
+  DataStore.getInstance().setStore(
+    `instances.${sceneStateId}.exportFormat`,
+    "recording",
+  );
   // Before this the canvas shows something else, which would be the first frame of the video.
   await addFrame(sceneStateId, recording, 0);
   const stream = canvas.captureStream(FRAME_RATE);
@@ -344,7 +406,7 @@ const runExport = async (
     const recording = getPreview().startRecording();
     try {
       if (format === "mp4") {
-        await saveVideo(sceneStateId, application, recording);
+        await saveVideo(sceneStateId, application, recording, totalFrames);
       } else if (format === "gif") {
         await saveGif(sceneStateId, application, recording, totalFrames);
       } else {

@@ -13,6 +13,7 @@ class ExportProgressBar extends KTUComponent {
       | "zip"
       | "mp4"
       | "gif"
+      | "recording"
       | undefined;
     const currentExportFrame =
       (this.bindingData[
@@ -26,7 +27,7 @@ class ExportProgressBar extends KTUComponent {
     const totalFrames = Math.max(1, Math.round(duration * FRAME_RATE));
 
     const progressPercentRaw =
-      format === "mp4"
+      format === "recording"
         ? duration > 0
           ? (elapsedTime / duration) * 100
           : 0
@@ -36,7 +37,7 @@ class ExportProgressBar extends KTUComponent {
     const progressText = `${progressPercent.toFixed(0)}%`;
 
     const subtitle =
-      format === "mp4"
+      format === "recording"
         ? `Recording video (${progressText})`
         : `Capturing frame ${Math.min(currentExportFrame, totalFrames)}/${totalFrames}`;
 

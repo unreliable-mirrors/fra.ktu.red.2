@@ -452,13 +452,37 @@ export class Editor {
     return { count, pictures };
   }
 
-  /** The video as the browser plays it, at these times in seconds. After its end, that is its last frame. */
+  /** Encoded frame by frame, at these times in seconds. After its end, that is its last frame. */
   async exportVideo(...times: number[]): Promise<Picture[]> {
-    const { name, content } = await this.download(() => this.click("Export Video"));
+    return (await this.playVideo(await this.videoFile(), ...times)).pictures;
+  }
+
+  /** The same from a browser that can't encode frame by frame, so it is recorded while the scene plays. */
+  async recordVideo(...times: number[]): Promise<Picture[]> {
+    await this.page.evaluate(() => {
+      (window as any).originalEncoder = VideoEncoder;
+      (window as any).VideoEncoder = undefined;
+    });
+    const file = await this.videoFile();
+    await this.page.evaluate(() => ((window as any).VideoEncoder = (window as any).originalEncoder));
+    return (await this.playVideo(file, ...times)).pictures;
+  }
+
+  async videoFile(): Promise<{ name: string; content: Buffer }> {
+    const file = await this.download(() => this.click("Export Video"));
     await this.exportEnded();
+    return file;
+  }
+
+  /** What the browser shows of a video at these times. */
+  async playVideo(
+    { name, content }: { name: string; content: Buffer },
+    ...times: number[]
+  ): Promise<{ duration: number; pictures: Picture[] }> {
     const type = name.endsWith(".mp4") ? "video/mp4" : "video/webm";
-    const urls = await this.page.evaluate(
+    const { duration, urls } = await this.page.evaluate(
       async (base64, type, times) => {
+        let duration = 0;
         const url = URL.createObjectURL(await (await fetch(`data:${type};base64,${base64}`)).blob());
         const urls: string[] = [];
         for (const time of times) {
@@ -469,6 +493,7 @@ export class Editor {
             video.oncanplaythrough = resolve;
             video.onerror = () => reject(new Error("The video can't be played."));
           });
+          ({ duration } = video);
           await new Promise((resolve) => {
             video.onseeked = resolve;
             video.currentTime = time;
@@ -486,7 +511,7 @@ export class Editor {
           if (!context.getImageData(0, 0, 1, 1).data[3]) throw new Error(`The video shows nothing at ${time} s.`);
           urls.push(canvas.toDataURL());
         }
-        return urls;
+        return { duration, urls };
       },
       content.toString("base64"),
       type,
@@ -494,7 +519,7 @@ export class Editor {
     );
     const pictures: Picture[] = [];
     for (const url of urls) pictures.push(await this.pixels(url));
-    return pictures;
+    return { duration, pictures };
   }
 
   /** From now on frames are drawn only by `pass`. */
