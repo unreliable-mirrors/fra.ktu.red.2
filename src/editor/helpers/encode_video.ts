@@ -1,8 +1,13 @@
+import { i420Size, toI420 } from "./to_i420";
 import { FRAME_RATE } from "./trails";
 import { type EncodedPicture, writeMp4 } from "./write_mp4";
 
 /** What the pictures are encoded with. Their size can be a pixel larger than the scene. */
-export type VideoConfig = VideoEncoderConfig & { framerate: number };
+export type VideoConfig = VideoEncoderConfig & {
+  framerate: number;
+  /** The encoder gets the colours as the video has them, because it turns them into others than it says. */
+  isI420?: boolean;
+};
 
 /** A key frame every two seconds, so that seeking has no more than that to decode. */
 const KEY_FRAME_EVERY = 2 * FRAME_RATE;
@@ -11,6 +16,29 @@ const MOST_WAITING = 3;
 /** Not every browser says when one is done, so it is looked at anyway. */
 const LOOK_AGAIN_MS = 20;
 const TRIAL_PATIENCE_MS = 10_000;
+const DECODER_PATIENCE_MS = 2_000;
+
+/**
+ * What the trial encodes, in stripes that are at least so wide. The stronger a colour, the more a wrong matrix changes it: red
+ * gets 26 levels of green. Greens and blues are pale ones, as Firefox shows strong ones up to 12 levels off in every video.
+ */
+const TRIAL_COLOURS = [
+  [255, 0, 0],
+  [64, 192, 64],
+  [192, 64, 128],
+  [64, 64, 192],
+  [128, 128, 128],
+];
+const TRIAL_STRIPE = 16;
+/** Right ones are up to 8 levels off, in Firefox. With the wrong matrix, the first three are 16 to 26 off. */
+const TRIAL_TOLERANCE = 12;
+/** As `toI420` makes them. The curve is that of the screen. */
+const I420_COLOURS: VideoColorSpaceInit = {
+  primaries: "bt709",
+  transfer: "iec61966-2-1",
+  matrix: "bt709",
+  fullRange: false,
+};
 
 /**
  * The levels of H.264 with the most that each allows: blocks of 16 x 16 pixels per second and per picture, and kbit/s.
@@ -36,6 +64,8 @@ const VP9_LEVELS = [
   { level: 50, pixels: 8_912_896 },
   { level: 60, pixels: 35_651_584 },
 ];
+
+const VP9_BT709 = 2;
 
 /** Undefined for a size that H.264 doesn't have. */
 export const h264Level = (
@@ -98,12 +128,15 @@ export const videoConfigs = (
 /** Every frame of a scene, one after the other, becomes a picture of a video. */
 export class FrameEncoder {
   private readonly encoder: VideoEncoder;
-  private readonly pictures: EncodedPicture[] = [];
-  private decoderConfig?: VideoDecoderConfig;
+  readonly pictures: EncodedPicture[] = [];
+  /** Known once there is a picture. */
+  decoderConfig?: VideoDecoderConfig;
   private error?: Error;
   private count = 0;
   /** In the size of the video, and in the memory, as its pixels are read. */
   private readonly picture: CanvasRenderingContext2D;
+  /** For one picture after the other, as each VideoFrame copies it. */
+  private readonly i420?: Uint8Array;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -116,6 +149,9 @@ export class FrameEncoder {
       alpha: false,
       willReadFrequently: true,
     })!;
+    if (config.isI420) {
+      this.i420 = new Uint8Array(i420Size(config.width, config.height));
+    }
     this.encoder = new VideoEncoder({
       output: (chunk, metadata) => this.keep(chunk, metadata),
       error: (error) => (this.error ??= error),
@@ -127,13 +163,7 @@ export class FrameEncoder {
   async addFrame(): Promise<void> {
     this.check();
     // Not from the canvas itself: Chrome then stretches a picture by two pixels if its width isn't a multiple of 4.
-    const frame = new VideoFrame(this.readPixels(), {
-      timestamp: timeOf(this.count),
-      duration: timeOf(1),
-      format: "RGBX",
-      codedWidth: this.config.width,
-      codedHeight: this.config.height,
-    });
+    const frame = this.makeFrame(this.readPixels());
     try {
       this.encoder.encode(frame, {
         keyFrame: this.count % KEY_FRAME_EVERY === 0,
@@ -195,11 +225,29 @@ export class FrameEncoder {
     this.decoderConfig ??= metadata?.decoderConfig;
     const bytes = new Uint8Array(chunk.byteLength);
     chunk.copyTo(bytes);
+    if (this.i420 && this.config.codec.startsWith("vp09")) markColours(bytes);
     this.pictures.push({
       // The browser can put a Blob on the disk.
       data: new Blob([bytes]),
       frame: Math.round((chunk.timestamp * FRAME_RATE) / 1e6),
       isKey: chunk.type === "key",
+    });
+  }
+
+  private makeFrame(pixels: Uint8ClampedArray): VideoFrame {
+    const { width, height } = this.config;
+    const shared = {
+      timestamp: timeOf(this.count),
+      duration: timeOf(1),
+      codedWidth: width,
+      codedHeight: height,
+    };
+    if (!this.i420) return new VideoFrame(pixels, { ...shared, format: "RGBX" });
+    toI420(pixels, width, height, this.i420);
+    return new VideoFrame(this.i420, {
+      ...shared,
+      format: "I420",
+      colorSpace: I420_COLOURS,
     });
   }
 
@@ -238,6 +286,16 @@ export const countFromFirst = (pictures: EncodedPicture[]): EncodedPicture[] => 
   return counted;
 };
 
+/**
+ * Writes into a key frame of VP9 that its colours are BT.709, if it says that they are unknown, as those of Firefox do. Some
+ * players, such as those that use ffmpeg, believe that and not the file, and take them for BT.601. The three bits are the
+ * first ones after the frame's type and its mark, in "color_config" of the VP9 specification.
+ */
+export const markColours = (picture: Uint8Array): void => {
+  const isKey = [0x49, 0x83, 0x42].every((byte, i) => picture[i + 1] === byte);
+  if (isKey && picture[4] >> 5 === 0) picture[4] |= VP9_BT709 << 5;
+};
+
 /** In microseconds. */
 const timeOf = (frame: number): number => Math.round((frame * 1e6) / FRAME_RATE);
 
@@ -247,8 +305,10 @@ const toBytes = (source: AllowSharedBufferSource): Uint8Array =>
     : new Uint8Array(source);
 
 /**
- * The first way that works. A browser can say that it can do something and still fail, so each has to encode an empty
- * picture first. Undefined if there is none.
+ * The first way that works and has the right colours. A browser can say that it can do something and still fail, so each has
+ * to encode a picture first. Firefox (seen in 162) says that its colours are BT.709 and makes them BT.601. Where they are
+ * wrong, we turn them into those of a video ourselves. If they are wrong in every way, it is the first that works.
+ * Undefined if there is none.
  */
 export const findVideoConfig = async (
   width: number,
@@ -258,40 +318,112 @@ export const findVideoConfig = async (
   if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") {
     return undefined;
   }
+  let first: VideoConfig | undefined;
   for (const config of videoConfigs(width, height, bitrate)) {
     try {
       const { supported } = await VideoEncoder.isConfigSupported(config);
       if (!supported) continue;
-      await tryOut(config);
-      return config;
+      // Where nobody can tell, the encoder is believed.
+      if ((await tryOut(config)) ?? true) return config;
+      first ??= config;
+      const converted = { ...config, isI420: true };
+      if (await tryOut(converted)) return converted;
+      console.warn(`[export] ${config.codec} has wrong colours here`);
     } catch (error) {
       console.warn(`[export] ${config.codec} doesn't work here`, error);
     }
   }
-  return undefined;
+  return first;
 };
 
-const tryOut = async (config: VideoConfig): Promise<void> => {
+/** Fails if the encoder does. Otherwise says whether the colours are right, or undefined if the browser can't decode them. */
+const tryOut = async (config: VideoConfig): Promise<boolean | undefined> => {
   const canvas = document.createElement("canvas");
   canvas.width = config.width;
   canvas.height = config.height;
   // Without a context there is nothing to take a picture of.
-  canvas.getContext("2d", { alpha: false });
+  const context = canvas.getContext("2d", { alpha: false })!;
+  const colours = TRIAL_COLOURS.slice(
+    0,
+    Math.max(1, Math.floor(config.width / TRIAL_STRIPE)),
+  );
+  const stripe = config.width / colours.length;
+  colours.forEach((colour, i) => {
+    context.fillStyle = `rgb(${colour})`;
+    // Each goes on to the right edge, so that nothing is left between two.
+    context.fillRect(Math.floor(i * stripe), 0, config.width, config.height);
+  });
   const encoder = new FrameEncoder(canvas, config);
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await encoder.addFrame();
+    await inTime(encoder.finish(), TRIAL_PATIENCE_MS, "The encoder doesn't answer.");
+    const row = await decodeRow(encoder, config.width).catch((error): undefined => {
+      console.warn("[export] The colours can't be checked here", error);
+    });
+    if (!row) return undefined;
+    return colours.every((colour, i) => {
+      const at = Math.floor((i + 0.5) * stripe) * 4;
+      return colour.every(
+        (value, channel) => Math.abs(row[at + channel] - value) <= TRIAL_TOLERANCE,
+      );
+    });
+  } finally {
+    encoder.close();
+  }
+};
+
+/** The upper row of the first picture, in RGBA, as a player shows it that believes the file. */
+const decodeRow = async (
+  { decoderConfig, pictures: [picture] }: FrameEncoder,
+  width: number,
+): Promise<Uint8ClampedArray> => {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = 1;
+  const context = canvas.getContext("2d", { willReadFrequently: true })!;
+  const data = await picture.data.arrayBuffer();
+  let decoder: VideoDecoder | undefined;
+  try {
+    await inTime(
+      new Promise<void>((resolve, reject) => {
+        decoder = new VideoDecoder({
+          output: (frame) => {
+            context.drawImage(frame, 0, 0);
+            frame.close();
+            resolve();
+          },
+          error: reject,
+        });
+        decoder.configure(decoderConfig!);
+        decoder.decode(new EncodedVideoChunk({ type: "key", timestamp: 0, data }));
+        decoder
+          .flush()
+          .then(() => reject(new Error("The decoder gives no picture.")), reject);
+      }),
+      DECODER_PATIENCE_MS,
+      "The decoder doesn't answer.",
+    );
+  } finally {
+    // After an error it is closed already.
+    if (decoder && decoder.state !== "closed") decoder.close();
+  }
+  return context.getImageData(0, 0, width, 1).data;
+};
+
+const inTime = async (
+  work: Promise<unknown>,
+  ms: number,
+  complaint: string,
+): Promise<void> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
     await Promise.race([
-      encoder.finish(),
+      work,
       new Promise((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error("The encoder doesn't answer.")),
-          TRIAL_PATIENCE_MS,
-        );
+        timer = setTimeout(() => reject(new Error(complaint)), ms);
       }),
     ]);
   } finally {
     clearTimeout(timer);
-    encoder.close();
   }
 };

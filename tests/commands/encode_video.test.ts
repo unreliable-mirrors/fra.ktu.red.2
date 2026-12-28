@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { countFromFirst, FrameEncoder, findVideoConfig, h264Level, videoConfigs, type VideoConfig } from "../../src/editor/helpers/encode_video";
+import { countFromFirst, FrameEncoder, findVideoConfig, h264Level, markColours, videoConfigs, type VideoConfig } from "../../src/editor/helpers/encode_video";
+import { i420Size, toI420 } from "../../src/editor/helpers/to_i420";
 import { type EncodedPicture, writeMp4 } from "../../src/editor/helpers/write_mp4";
 
 const nameOf = ({ codec, hardwareAcceleration }: VideoEncoderConfig) =>
@@ -37,6 +38,57 @@ describe("how a video is encoded (#85)", () => {
   });
 });
 
+describe("colours as videos have them (#113)", () => {
+  const convert = (width: number, ...pixels: number[][]) => {
+    const height = pixels.length / width;
+    const target = new Uint8Array(i420Size(width, height));
+    toI420(new Uint8ClampedArray(pixels.flatMap((pixel) => [...pixel, 255])), width, height, target);
+    return [...target];
+  };
+  const flat = (...colour: number[]) => {
+    const [y, , , , u, v] = convert(2, colour, colour, colour, colour);
+    return [y, u, v];
+  };
+
+  test("the primaries, greys, black and white are those of BT.709 with the limited range", () => {
+    expect(flat(0, 0, 0)).toEqual([16, 128, 128]);
+    expect(flat(255, 255, 255)).toEqual([235, 128, 128]);
+    expect(flat(255, 0, 0)).toEqual([63, 102, 240]);
+    expect(flat(0, 255, 0)).toEqual([173, 42, 26]);
+    expect(flat(0, 0, 255)).toEqual([32, 240, 118]);
+    for (let grey = 0; grey < 256; grey++) {
+      expect(flat(grey, grey, grey)).toEqual([Math.round(16 + (grey * 219) / 255), 128, 128]);
+    }
+  });
+
+  test("every pixel keeps its brightness, and 2 x 2 share the average of their colours", () => {
+    const [red, green, blue, white, black] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255], [0, 0, 0]] as const;
+    // The left four are of four colours, the right ones of one. Below it is the other way round.
+    const rows = [red, green, blue, blue, blue, white, blue, blue, red, red, black, black, red, red, white, white];
+    expect(convert(4, ...rows.map((colour) => [...colour]))).toEqual([
+      ...[63, 173, 32, 32],
+      ...[32, 235, 32, 32],
+      ...[63, 63, 16, 16],
+      ...[63, 63, 235, 235],
+      // The averages of 102, 42, 240 and 128, and of 240, 26, 118 and 128.
+      ...[128, 240, 102, 128],
+      ...[128, 118, 240, 128],
+    ]);
+  });
+
+  test("a key frame of VP9 that doesn't know its colours says that they are BT.709, and nothing else changes", () => {
+    const mark = (...bytes: number[]) => {
+      const picture = new Uint8Array(bytes);
+      markColours(picture);
+      return [...picture];
+    };
+    expect(mark(0x82, 0x49, 0x83, 0x42, 0x00, 0x17)).toEqual([0x82, 0x49, 0x83, 0x42, 0x40, 0x17]);
+    for (const same of [[0x82, 0x49, 0x83, 0x42, 0x50, 0x17], [0x82, 0x49, 0x83, 0x42, 0x20, 0x17], [0x86, 0, 0x40, 0x92, 0, 1], [0x86]]) {
+      expect(mark(...same)).toEqual(same);
+    }
+  });
+});
+
 describe("encoding frame by frame (#85)", () => {
   /** How the encoder of this test behaves. */
   let unsupported: string[];
@@ -46,15 +98,19 @@ describe("encoding frame by frame (#85)", () => {
   let leavesOut: number;
   /** Whether it gives every second frame before the one in front of it, and each with the time of the next, as Firefox does. */
   let isLikeFirefox: boolean;
+  /** What its decoder shows for each pixel of a frame in RGBX, and of one in I420. */
+  let shows: { RGBX?: "right" | "wrong"; I420?: "right" | "wrong" };
   let openFrames: number;
   let openEncoders: number;
   let mostWaiting: number;
-  const replaced = ["VideoEncoder", "VideoFrame"].map((name) => [name, (globalThis as any)[name]] as const);
+  const replaced = ["VideoEncoder", "VideoFrame", "VideoDecoder", "EncodedVideoChunk"].map((name) => [name, (globalThis as any)[name]] as const);
 
   class FakeFrame {
     timestamp: number;
-    constructor(_: unknown, { timestamp }: { timestamp: number }) {
+    format: "RGBX" | "I420";
+    constructor(_: unknown, { timestamp, format }: { timestamp: number; format: "RGBX" | "I420" }) {
       this.timestamp = timestamp;
+      this.format = format;
       openFrames++;
     }
     close() {
@@ -77,7 +133,7 @@ describe("encoding frame by frame (#85)", () => {
       this.state = "configured";
       this.codec = nameOf(config);
     }
-    encode({ timestamp }: FakeFrame, { keyFrame }: { keyFrame: boolean }) {
+    encode({ timestamp, format }: FakeFrame, { keyFrame }: { keyFrame: boolean }) {
       const frame = this.count++;
       mostWaiting = Math.max(mostWaiting, ++this.encodeQueueSize);
       this.work = this.work.then(async () => {
@@ -91,7 +147,7 @@ describe("encoding frame by frame (#85)", () => {
           const shown = isLikeFirefox && frame > 0 ? frame + (frame % 2 ? 1 : -1) : frame;
           const time = isLikeFirefox ? Math.round(((shown + 1) * 1e6) / 30) : timestamp;
           const chunk = { timestamp: time, type: keyFrame ? "key" : "delta", byteLength: 2, copyTo: (to: Uint8Array) => to.set([frame, 7]) };
-          this.callbacks.output(chunk, { decoderConfig: { codec: this.codec, description: new Uint8Array([1, 2, 3]).buffer } });
+          this.callbacks.output(chunk, { decoderConfig: { codec: this.codec, format, description: new Uint8Array([1, 2, 3]).buffer } });
         }
       });
     }
@@ -106,20 +162,68 @@ describe("encoding frame by frame (#85)", () => {
     }
   }
 
+  /** Gives one picture, unless it can't decode. */
+  class FakeDecoder {
+    state = "unconfigured";
+    private format: "RGBX" | "I420" = "RGBX";
+    constructor(private readonly callbacks: { output: Function; error: Function }) {}
+    configure({ format }: { format: "RGBX" | "I420" }) {
+      this.format = format;
+    }
+    decode() {
+      const shown = shows[this.format];
+      openFrames++;
+      if (shown) this.callbacks.output({ shown, close: () => openFrames-- });
+      else {
+        openFrames--;
+        this.state = "closed";
+        this.callbacks.error(new Error("The decoder broke."));
+      }
+    }
+    async flush() {}
+    close() {
+      if (this.state === "closed") throw new Error("It is closed already.");
+      this.state = "closed";
+    }
+  }
+
+  /** Enough of one to paint stripes, and to show them again as the decoder does. */
+  const painted: { from: number; colour: number[] }[] = [];
+  class FakeContext {
+    fillStyle = "";
+    private isWrong = false;
+    fillRect(from: number) {
+      if (from === 0) painted.length = 0;
+      painted.push({ from, colour: this.fillStyle.match(/\d+/g)!.map(Number) });
+    }
+    drawImage(source: { shown?: string }) {
+      this.isWrong = source.shown === "wrong";
+    }
+    getImageData(_x: number, _y: number, width: number, height: number) {
+      const row = Array.from({ length: width }, (_, x) => painted.filter(({ from }) => from <= x).at(-1)?.colour ?? [0, 0, 0]);
+      const pixels = Array.from({ length: height }, () => row).flat();
+      return { data: new Uint8ClampedArray(pixels.flatMap(([r, g, b]) => [r!, g! + (this.isWrong ? 26 : 5), b!, 255])) };
+    }
+  }
+
   const { getContext } = HTMLCanvasElement.prototype;
 
   beforeEach(() => {
     // The browser of these tests can't draw.
-    HTMLCanvasElement.prototype.getContext = (() => ({
-      drawImage: () => {},
-      getImageData: () => ({ data: new Uint8ClampedArray() }),
-    })) as any;
+    HTMLCanvasElement.prototype.getContext = (() => new FakeContext()) as any;
+    painted.length = 0;
+    shows = { RGBX: "right", I420: "right" };
     unsupported = [];
     failing = [];
     failsAt = leavesOut = -1;
     isLikeFirefox = false;
     openFrames = openEncoders = mostWaiting = 0;
-    Object.assign(globalThis, { VideoEncoder: FakeEncoder, VideoFrame: FakeFrame });
+    Object.assign(globalThis, {
+      VideoEncoder: FakeEncoder,
+      VideoFrame: FakeFrame,
+      VideoDecoder: FakeDecoder,
+      EncodedVideoChunk: class {},
+    });
   });
   afterEach(() => {
     expect([openFrames, openEncoders]).toEqual([0, 0]);
@@ -193,6 +297,34 @@ describe("encoding frame by frame (#85)", () => {
       expect(await found()).toBeUndefined();
       (globalThis as any).VideoEncoder = undefined;
       expect(await found()).toBeUndefined();
+    } finally {
+      console.warn = warn;
+    }
+  });
+
+  test("where the colours are wrong we make them ourselves, and if that doesn't help there is still a video (#113)", async () => {
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      const all = videoConfigs(64, 64, 1_000_000).map(nameOf);
+      const found = async () => {
+        const config = await findVideoConfig(64, 64, 1_000_000);
+        return config && [nameOf(config), !!config.isI420];
+      };
+      expect(await found()).toEqual([all[0]!, false]);
+      shows = { RGBX: "wrong", I420: "right" };
+      expect(await found()).toEqual([all[0]!, true]);
+      failing = [all[0]!];
+      expect(await found()).toEqual([all[1]!, true]);
+      shows = { RGBX: "wrong", I420: "wrong" };
+      expect(await found()).toEqual([all[1]!, false]);
+      shows = { RGBX: "wrong" };
+      expect(await found()).toEqual([all[1]!, false]);
+      // Nobody can tell.
+      shows = {};
+      expect(await found()).toEqual([all[1]!, false]);
+      (globalThis as any).VideoDecoder = undefined;
+      expect(await found()).toEqual([all[1]!, false]);
     } finally {
       console.warn = warn;
     }

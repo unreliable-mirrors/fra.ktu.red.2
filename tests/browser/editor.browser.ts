@@ -1565,16 +1565,53 @@ describe("Export Video, frame by frame (#85)", () => {
     expect(texts.filter((text) => !/^Capturing frame \d+\/135$/.test(text))).toEqual([]);
   });
 
+  /** As if the browser had no H.264. */
+  const leaveVp9 = (editor: Editor) =>
+    editor.page.evaluate(() => {
+      const original = VideoEncoder.isConfigSupported;
+      VideoEncoder.isConfigSupported = async (config) =>
+        config.codec.startsWith("vp09") ? original.call(VideoEncoder, config) : { supported: false, config };
+    });
+
   for (const codec of ["what the browser has", "VP9"]) {
+    inEditor(`the colours are those of the scene (#113): ${codec}`, async (editor) => {
+      // Not the strongest greens and blues, as Firefox shows those up to 12 levels off in every video with the limited range.
+      const colours = [
+        [255, 0, 0],
+        [128, 0, 0],
+        [64, 192, 64],
+        [64, 64, 192],
+        [192, 64, 128],
+        [0, 0, 0],
+        [128, 128, 128],
+        [255, 255, 255],
+      ];
+      const stripes = await editor.page.evaluate((colours) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 256;
+        canvas.height = 64;
+        const context = canvas.getContext("2d")!;
+        colours.forEach((colour, i) => {
+          context.fillStyle = `rgb(${colour})`;
+          context.fillRect(i * 32, 0, 32, 64);
+        });
+        return canvas.toDataURL();
+      }, colours);
+      const scene = parse("picture");
+      const layers = [{ ...scene.layers[1], imageHash: "stripes", scale: 1 }];
+      await show(editor, { ...scene, layers, assets: { stripes }, width: 256, height: 64, duration: 0.5 });
+      if (codec === "VP9") await leaveVp9(editor);
+      const [picture] = await editor.exportSequence();
+      const [encoded] = await editor.exportVideo(during(10));
+      const seen = (picture: Picture) => colours.map((_, i) => picture.at(i * 32 + 16, 32).slice(0, 3));
+      expect(seen(picture!)).toEqual(colours);
+      const off = seen(encoded!).map((colour, i) => Math.max(...colour.map((level, channel) => Math.abs(level - colours[i]![channel]!))));
+      expect(off.filter((by) => by > 10)).toEqual([]);
+    });
+
     inEditor(`an odd size gets one more column and row, and nothing is late: ${codec}`, async (editor) => {
       await show(editor, await moving(editor, { width: 97, height: 127 }));
-      if (codec === "VP9") {
-        await editor.page.evaluate(() => {
-          const original = VideoEncoder.isConfigSupported;
-          VideoEncoder.isConfigSupported = async (config) =>
-            config.codec.startsWith("vp09") ? original.call(VideoEncoder, config) : { supported: false, config };
-        });
-      }
+      if (codec === "VP9") await leaveVp9(editor);
       const sequence = await editor.exportSequence();
       const frames = [0, 3, 12, 20, 30];
       const pictures = await editor.exportVideo(...frames.map(during));
@@ -2053,8 +2090,7 @@ describe("trails (#59)", () => {
     const { pictures } = await editor.exportGif();
     isNear(levels(pictures[2]!), levels(sequence[32]!), 8);
     const [encoded] = await editor.exportVideo(during(30));
-    // The colours of a video from Firefox are a bit off.
-    isNear(levels(encoded!), levels(sequence[30]!), isFirefox ? 16 : 8);
+    isNear(levels(encoded!), levels(sequence[30]!), 8);
     // In a recording on a slow computer the copies are made late, and the shape can hide much of them at one moment, but not at each.
     // A copy is 19 pixels wide.
     const copied = (await editor.recordVideo(0.5, 0.7, 0.9, 60)).map((picture) => {
