@@ -274,6 +274,67 @@ describe("working", () => {
     expect((await editor.preview()).differs(without)).toBe(0);
   });
 
+  for (const on of ["a layer", "the scene"]) {
+    /** The scene of this file with its shader only there, and what selects and hides that shader. */
+    const only = async (editor: Editor, name: string, ofLayer: object = {}, ofShader: object = {}) => {
+      const scene = parse(name);
+      const [, layer] = scene.layers;
+      for (const shader of [...scene.shaders, ...layer.shaders]) Object.assign(shader, ofShader);
+      if (on === "a layer") scene.shaders = [];
+      else layer.shaders = [];
+      Object.assign(layer, ofLayer);
+      const without = structuredClone(scene);
+      without.shaders = without.layers[1].shaders = [];
+      const plain = await show(editor, without);
+      await editor.load();
+      const shown = await show(editor, scene);
+      if (on === "a layer") await editor.page.click("layer-item:nth-child(1) .title");
+      const panel = on === "a layer" ? "layers-panel" : "shaders-panel";
+      return { plain, shown, toggle: () => editor.page.click(`${panel} shader-item .icons span:nth-child(3)`) };
+    };
+
+    inEditor(`a hidden shader on ${on} is as if it weren't there, in an export and after undo too (#125)`, async (editor) => {
+      const { plain, shown, toggle } = await only(editor, "shader_rainbow_halo");
+      expect(shown.differs(plain)).toBeGreaterThan(0.1);
+      await toggle();
+      await editor.frames();
+      const exported = await editor.exportFrame();
+      expect(exported.seen.differs(plain)).toBe(0);
+      expect(exported.differs(plain)).toBe(0);
+      await editor.click("Undo");
+      await editor.frames();
+      expect((await editor.preview()).differs(shown)).toBe(0);
+      await editor.click("Redo");
+      await editor.frames();
+      expect((await editor.preview()).differs(plain)).toBe(0);
+    });
+
+    inEditor(`an Onion Skin on ${on} that is shown again begins without copies, and gets new ones (#125)`, async (editor) => {
+      const moving = { scale: 0.3, signaledFields: { panX: "scene.elapsedRatio" } };
+      const { toggle } = await only(editor, "shader_onion_skin", moving, { front: true });
+      await editor.takeOverClock();
+      const play = async () => {
+        await editor.page.click("#play-pause");
+        await editor.pass(1500, 30);
+        await editor.page.click("#play-pause");
+        await editor.pass(1, 1);
+        return editor.preview();
+      };
+      const withCopies = await play();
+      await toggle();
+      await editor.pass(1, 1);
+      const hidden = await editor.preview();
+      expect(hidden.differs(withCopies)).toBeGreaterThan(0.02);
+      await editor.click("Undo");
+      await editor.pass(1, 1);
+      expect((await editor.preview()).differs(hidden)).toBe(0);
+      const later = await play();
+      await toggle();
+      await editor.pass(1, 1);
+      expect((await editor.preview()).differs(later)).toBeGreaterThan(0.02);
+    });
+  }
+
   // Two flashes per second and 30 frames: one in every 15 frames, and it begins half a frame before number 8.
   inEditorAlone("a strobe flashes in the same frames of the preview, a sequence, a GIF and a video", async (editor) => {
     const scene = parse("shader_strobe");
