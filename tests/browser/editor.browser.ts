@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "fs";
 import { AVAILABLE_MODULATORS, AVAILABLE_SHADERS } from "fra.ktu.red-component/dist/helpers/layers.js";
 import { completeScene } from "fra.ktu.red-component/dist/helpers/old_files.js";
-import { Editor, FIXTURES, start, stop, type Picture, type Scene } from "./harness";
+import { CAMERAS, Editor, FIXTURES, isFirefox, start, stop, type Picture, type Scene } from "./harness";
 
 beforeAll(start, 30_000);
 afterAll(stop, 30_000);
@@ -198,6 +198,30 @@ describe("working", () => {
     await editor.frames();
     expect((await editor.preview()).differs(empty)).toBe(0);
     expect(await editor.layers()).toHaveLength(1);
+  });
+
+  // Not in others, where it could change what the user of this computer has copied.
+  const inFirefox: typeof inEditor = (name, run) => inEditor(name, run, isFirefox ? test.serial : test.skip);
+  inFirefox("a copied picture is pasted with Ctrl+V", async (editor) => {
+    await editor.page.evaluate(() => {
+      const copy = async () => {
+        const canvas = new OffscreenCanvas(302, 536);
+        const context = canvas.getContext("2d")!;
+        context.fillStyle = "red";
+        context.fillRect(0, 0, 302, 536);
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": await canvas.convertToBlob() })]);
+        (window as any).copied = true;
+      };
+      document.addEventListener("pointerdown", copy, { once: true });
+    });
+    await editor.page.click("#stop");
+    await editor.page.waitForFunction(() => (window as any).copied);
+    await editor.page.keyboard.down("Control");
+    await editor.page.keyboard.press("v");
+    await editor.page.keyboard.up("Control");
+    await editor.pictureDrawn("302x536");
+    expect((await editor.preview()).at(302, 536)).toEqual([255, 0, 0, 255]);
+    expect(await editor.history()).toEqual(["LoadFile", "AddLayer"]);
   });
 
   inEditor("Export Frame shows a moving scene as it stands", async (editor) => {
@@ -776,6 +800,17 @@ const cameraRuns = (editor: Editor, label: string) =>
     label,
   );
 
+/** Waits until the menu has the names of all cameras. */
+const camerasListed = (editor: Editor) =>
+  editor.page.waitForFunction(
+    (cameras) => {
+      const shown = [...document.querySelectorAll("camera-select option")].map((option) => option.textContent);
+      return cameras.every((name) => shown.includes(name));
+    },
+    {},
+    CAMERAS,
+  );
+
 const cameraMenu = (editor: Editor) =>
   editor.page.$eval("camera-select select", (menu) => {
     const { options, selectedOptions } = menu as HTMLSelectElement;
@@ -802,36 +837,40 @@ const openCamera = async (editor: Editor, settings: object) => {
 
 describe("the camera of a layer (#27)", () => {
   const ADD_CAMERA = "add-layer-button:nth-of-type(3) button";
-  const FAKE = ["fake_device_0", "fake_device_1"] as const;
+  const FIRST = CAMERAS[0]!;
+  /** Firefox has only one, which is chosen by its name then instead of as the default. */
+  const LAST = CAMERAS.at(-1)!;
 
   inEditor("choosing one, undo, redo and restoring the session", async (editor) => {
     await editor.allowCamera();
     await noteCameras(editor);
     await editor.page.click(ADD_CAMERA);
-    await cameraRuns(editor, FAKE[0]);
-    await editor.choose("layers-panel", "cameraId", FAKE[1]);
-    await cameraRuns(editor, FAKE[1]);
-    expect(await cameraMenu(editor)).toEqual({ chosen: FAKE[1], options: ["Default camera", ...FAKE] });
+    await cameraRuns(editor, FIRST);
+    await editor.choose("layers-panel", "cameraId", LAST);
+    await cameraRuns(editor, LAST);
+    expect(await cameraMenu(editor)).toEqual({ chosen: LAST, options: ["Default camera", ...CAMERAS] });
     expect(await editor.history()).toEqual(["SetLayerField", "AddLayer"]);
     const { scene } = await editor.save();
     // It is chosen before its first picture is there.
-    while ((await editor.preview()).colours() === 1) await editor.frames();
+    // The one of Firefox has a single colour, but not black.
+    const isEmpty = (picture: Picture) => picture.colours() === 1 && picture.at(0, 0).join() === "0,0,0,255";
+    while (isEmpty(await editor.preview())) await editor.frames();
 
     await editor.click("Undo");
-    await cameraRuns(editor, FAKE[0]);
-    expect((await cameraMenu(editor)).chosen).not.toBe(FAKE[1]);
+    await cameraRuns(editor, FIRST);
+    expect((await cameraMenu(editor)).chosen).not.toBe(LAST);
     await editor.click("Redo");
-    await cameraRuns(editor, FAKE[1]);
-    expect((await cameraMenu(editor)).chosen).toBe(FAKE[1]);
+    await cameraRuns(editor, LAST);
+    expect((await cameraMenu(editor)).chosen).toBe(LAST);
 
     await editor.load();
     await noteCameras(editor);
     await editor.click("Restore Session");
-    await cameraRuns(editor, FAKE[1]);
+    await cameraRuns(editor, LAST);
     expect((await editor.save()).scene).toEqual(scene);
     await editor.page.click("layer-item .title");
-    await editor.page.waitForFunction(() => document.querySelectorAll("camera-select option").length === 3);
-    expect((await cameraMenu(editor)).chosen).toBe(FAKE[1]);
+    await camerasListed(editor);
+    expect((await cameraMenu(editor)).chosen).toBe(LAST);
   });
 
   inEditor("without access there is only the default, and the names come with access", async (editor) => {
@@ -842,10 +881,11 @@ describe("the camera of a layer (#27)", () => {
     expect(await cameraMenu(editor)).toEqual({ chosen: "Default camera", options: ["Default camera"] });
     await takePictureIs(editor, "The camera is not allowed");
     await editor.allowCamera();
-    await editor.page.waitForFunction(() => document.querySelectorAll("camera-select option").length === 3);
-    expect((await cameraMenu(editor)).options).toEqual(["Default camera", ...FAKE]);
+    await camerasListed(editor);
+    expect((await cameraMenu(editor)).options).toEqual(["Default camera", ...CAMERAS]);
     await takePictureIs(editor, "");
-  });
+    // Firefox allows its pretended camera to everybody.
+  }, isFirefox ? test.skip : undefined);
 
   inEditor("a browser without cameras: only the default, and a file keeps its camera", async (editor) => {
     await editor.page.evaluateOnNewDocument(() => {
@@ -868,8 +908,8 @@ describe("the camera of a layer (#27)", () => {
       await editor.allowCamera();
       await noteCameras(editor);
       await openCamera(editor, settings);
-      await cameraRuns(editor, FAKE[0]);
-      await editor.page.waitForFunction(() => document.querySelectorAll("camera-select option").length >= 3);
+      await cameraRuns(editor, FIRST);
+      await camerasListed(editor);
     });
   }
 
@@ -881,9 +921,9 @@ describe("the camera of a layer (#27)", () => {
       await editor.allowCamera();
       await noteCameras(editor);
       await openCamera(editor, { cameraId });
-      await cameraRuns(editor, FAKE[0]);
+      await cameraRuns(editor, FIRST);
       expect((await editor.save()).scene).toEqual(completed(withCamera({ cameraId })));
-      await editor.page.waitForFunction(() => document.querySelectorAll("camera-select option").length >= 3);
+      await camerasListed(editor);
       expect((await cameraMenu(editor)).chosen).toBe(chosen);
     });
   }
@@ -893,7 +933,7 @@ describe("a picture from a camera layer (#26)", () => {
   inEditor("looks as the camera did, stays, is saved and is one undo", async (editor) => {
     await editor.allowCamera();
     // The page gets the browser's camera by way of a canvas, so that it can stand still.
-    await editor.page.evaluate(() => {
+    await editor.page.evaluate((isPlain) => {
       const original = navigator.mediaDevices.getUserMedia;
       navigator.mediaDevices.getUserMedia = async function (constraints) {
         const video = document.createElement("video");
@@ -903,10 +943,19 @@ describe("a picture from a camera layer (#26)", () => {
         canvas.width = video.videoWidth;
         canvas.height = video.videoHeight;
         const context = canvas.getContext("2d")!;
-        setInterval(() => (window as any).still || context.drawImage(video, 0, 0), 40);
+        const gradient = context.createLinearGradient(0, 0, canvas.width, canvas.height);
+        gradient.addColorStop(0, "red");
+        gradient.addColorStop(1, "blue");
+        context.fillStyle = gradient;
+        setInterval(() => {
+          if ((window as any).still) return;
+          context.drawImage(video, 0, 0);
+          if (isPlain) context.fillRect(0, 0, canvas.width, canvas.height / 2);
+        }, 40);
         return canvas.captureStream();
       };
-    });
+      // The camera of Firefox shows one colour, which changes.
+    }, isFirefox);
     const stand = (still: boolean) =>
       editor.page.evaluate((still) => {
         (window as any).still = still;
@@ -970,7 +1019,9 @@ describe("recording a camera layer (#14)", () => {
     await editor.allowCamera();
     // For after a reload, when the page has the browser's cameras again.
     await editor.useSmallCameras();
-    await editor.page.evaluate((perSecond) => {
+    await editor.page.evaluate(async (perSecond) => {
+      // Firefox names its cameras only after the page had one.
+      for (const track of (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks()) track.stop();
       navigator.mediaDevices.getUserMedia = async () => {
         const canvas = document.createElement("canvas");
         [canvas.width, canvas.height] = [640, 480];
@@ -983,7 +1034,14 @@ describe("recording a camera layer (#14)", () => {
         draw();
         setInterval(draw, 30);
         const stream = canvas.captureStream();
-        ((window as any).cameraTracks ??= []).push(...stream.getVideoTracks());
+        const [track] = stream.getVideoTracks();
+        ((window as any).cameraTracks ??= []).push(track);
+        // Firefox keeps an event that a page makes from those who listen to a track.
+        const original = track!.addEventListener;
+        track!.addEventListener = function (type: string, listener: any) {
+          original.call(this, type, listener);
+          if (type === "ended") (window as any).unplugged = listener;
+        };
         return stream;
       };
       // A recorder that takes long to get ready is replaced, and what counts is the last one.
@@ -1135,7 +1193,7 @@ describe("recording a camera layer (#14)", () => {
     await editor.page.evaluate(() => {
       const track: MediaStreamTrack = (window as any).cameraTracks.at(-1);
       track.stop();
-      track.dispatchEvent(new Event("ended"));
+      (window as any).unplugged();
     });
     await layerCount(editor, 3);
 
@@ -1146,7 +1204,7 @@ describe("recording a camera layer (#14)", () => {
 
     await selectCamera(editor);
     await record(editor, 1000);
-    await editor.choose("layers-panel", "cameraId", "fake_device_1");
+    await editor.choose("layers-panel", "cameraId", CAMERAS.at(-1)!);
     await layerCount(editor, 5);
 
     await selectCamera(editor);
@@ -1406,7 +1464,7 @@ describe("the anchor and the angle of a layer (#17)", () => {
     const scene = withCamera({ fillCanvas: false, scale: 0.25, panX: 1, panY: 1, anchorX: 0, anchorY: 0, angle: 180 });
     scene.layers[0].color = "#ff00ff";
     await editor.openFile(JSON.stringify(scene));
-    await cameraRuns(editor, "fake_device_0");
+    await cameraRuns(editor, CAMERAS[0]!);
     const NOTHING = [255, 0, 255, 255];
     // 1920 by 1080 (#102), so 57 by 32 here.
     while (String((await editor.preview()).at(90, 120)) === String(NOTHING)) await editor.frames();
@@ -1995,7 +2053,8 @@ describe("trails (#59)", () => {
     const { pictures } = await editor.exportGif();
     isNear(levels(pictures[2]!), levels(sequence[32]!), 8);
     const [encoded] = await editor.exportVideo(during(30));
-    isNear(levels(encoded!), levels(sequence[30]!), 8);
+    // The colours of a video from Firefox are a bit off.
+    isNear(levels(encoded!), levels(sequence[30]!), isFirefox ? 16 : 8);
     // In a recording on a slow computer the copies are made late, and the shape can hide much of them at one moment, but not at each.
     // A copy is 19 pixels wide.
     const copied = (await editor.recordVideo(0.5, 0.7, 0.9, 60)).map((picture) => {

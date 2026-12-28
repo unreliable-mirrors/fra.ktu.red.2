@@ -174,7 +174,7 @@ export class FrameEncoder {
         description: description && toBytes(description),
         colorSpace,
       },
-      this.pictures,
+      countFromFirst(this.pictures),
     );
   }
 
@@ -216,6 +216,27 @@ export class FrameEncoder {
     return this.picture.getImageData(0, 0, width, height).data;
   }
 }
+
+/**
+ * The pictures with their numbers counted from the one that is shown first. Firefox also changes their order in H.264, and
+ * then gives each the time of the one after it (seen in 162). So the lowest number isn't always 0, and is only known at the
+ * end. Fails if a number is missing or there twice, as pictures would be shown at the wrong time.
+ */
+export const countFromFirst = (pictures: EncodedPicture[]): EncodedPicture[] => {
+  const first = pictures.reduce(
+    (lowest, { frame }) => Math.min(lowest, frame),
+    Infinity,
+  );
+  const counted = pictures.map((picture) => ({
+    ...picture,
+    frame: picture.frame - first,
+  }));
+  const frames = new Set(counted.map(({ frame }) => frame));
+  if (!counted.every((_, i) => frames.has(i))) {
+    throw new Error("The encoder gave the frames of the video wrong times.");
+  }
+  return counted;
+};
 
 /** In microseconds. */
 const timeOf = (frame: number): number => Math.round((frame * 1e6) / FRAME_RATE);

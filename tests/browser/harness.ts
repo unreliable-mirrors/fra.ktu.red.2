@@ -22,6 +22,13 @@ const BROWSERS = [
   "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
 ];
 
+/** Runs the tests in this Firefox instead, and with a graphics card. */
+const FIREFOX = process.env.TEST_FIREFOX;
+export const isFirefox = !!FIREFOX;
+
+/** The cameras that the browser pretends to have. */
+export const CAMERAS = isFirefox ? ["Default Video Device"] : ["fake_device_0", "fake_device_1"];
+
 // The page asks these for fonts. They get an empty answer, so that no test needs the network.
 const FONT_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com", "use.typekit.net"];
 
@@ -43,6 +50,8 @@ export type Scene = {
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 let temporary: string;
+/** The downloads of Firefox that a test has already got. */
+const taken = new Set<string>();
 
 function newestChange(path: string): number {
   if (!statSync(path).isDirectory()) return statSync(path).mtimeMs;
@@ -56,8 +65,9 @@ export async function start() {
   if (Math.max(...sources.map(newestChange)) > statSync(built).mtimeMs) {
     throw new Error("dist/ is older than the source: run `bun run build` first.");
   }
-  const executablePath = BROWSERS.find((path) => path && existsSync(path));
+  const executablePath = [FIREFOX, ...BROWSERS].find((path) => path && existsSync(path));
   if (!executablePath) throw new Error("No Chrome or Edge found: set BROWSER_PATH.");
+  if (FIREFOX && executablePath !== FIREFOX) throw new Error(`TEST_FIREFOX: there is no ${FIREFOX}.`);
 
   temporary = mkdtempSync(join(tmpdir(), "fraktured-browser-"));
   server = Bun.serve({
@@ -69,7 +79,11 @@ export async function start() {
       return (await file.exists()) ? new Response(file) : new Response("Not found", { status: 404 });
     },
   });
-  browser = await puppeteer.launch({
+  browser = await (isFirefox ? startFirefox(executablePath) : startChrome(executablePath));
+}
+
+const startChrome = (executablePath: string) =>
+  puppeteer.launch({
     executablePath,
     headless: true,
     // So that a stuck call says which one it was, before its test runs out of time.
@@ -83,6 +97,32 @@ export async function start() {
       ...(process.env.CI ? ["--no-sandbox"] : []),
     ],
   });
+
+async function startFirefox(executablePath: string): Promise<Browser> {
+  const firefox = await puppeteer.launch({
+    browser: "firefox",
+    executablePath,
+    headless: true,
+    protocolTimeout: 30_000,
+    extraPrefsFirefox: {
+      // Instead of the real camera, one of the size that the editor asks for. It has no other.
+      "media.navigator.streams.fake": true,
+      "media.navigator.video.default_width": 1920,
+      "media.navigator.video.default_height": 1080,
+      "media.navigator.permission.disabled": true,
+      "media.autoplay.default": 0,
+      // Tests run beside each other, and windows that aren't in front would draw once per second.
+      "widget.windows.window_occlusion_tracking.enabled": false,
+    },
+  });
+  // What Firefox says that it uses. No test may turn on the real camera.
+  const args = firefox.process()!.spawnargs;
+  const used = join(args[args.indexOf("--profile") + 1]!, "prefs.js");
+  if (!existsSync(used) || !readFileSync(used, "utf8").includes('"media.navigator.streams.fake", true')) {
+    await firefox.close();
+    throw new Error("Firefox would use the real camera.");
+  }
+  return firefox;
 }
 
 export async function stop() {
@@ -131,23 +171,29 @@ export type Picture = {
 export class Editor {
   /** Errors and exceptions in the page. A test ends by checking that this is empty. */
   errors: string[] = [];
-  private constructor(readonly page: Page) {}
+  private constructor(
+    readonly page: Page,
+    /** Where Firefox puts what this visitor downloads. */
+    private readonly downloads: string,
+  ) {}
 
   /** As a visitor of its own. */
   static async open(): Promise<Editor> {
-    return Editor.openIn(await browser.createBrowserContext());
+    const downloadPath = mkdtempSync(join(temporary, "downloads-"));
+    const options = isFirefox ? { downloadBehavior: { policy: "allow" as const, downloadPath } } : {};
+    return Editor.openIn(await browser.createBrowserContext(options), downloadPath);
   }
 
   /** For the same visitor. */
   anotherTab(): Promise<Editor> {
-    return Editor.openIn(this.page.browserContext());
+    return Editor.openIn(this.page.browserContext(), this.downloads);
   }
 
-  private static async openIn(context: BrowserContext): Promise<Editor> {
-    const page = await context.newPage();
+  private static async openIn(context: BrowserContext, downloads: string): Promise<Editor> {
+    const page = await context.newPage(isFirefox ? { type: "window" } : undefined);
     page.setDefaultTimeout(TIMEOUT);
     await page.setViewport({ width: 1500, height: 1150 });
-    const editor = new Editor(page);
+    const editor = new Editor(page, downloads);
     editor.listen();
     await page.setRequestInterception(true);
     page.on("request", (request) => {
@@ -357,7 +403,10 @@ export class Editor {
         const blob: Blob = await new Promise((resolve) => canvas.toBlob((blob) => resolve(blob!)));
         const data = new DataTransfer();
         data.items.add(new File([blob], "picture.png", { type: blob.type }));
-        document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data }));
+        const event = new ClipboardEvent("paste", { clipboardData: data });
+        // Firefox leaves the files out of an event that a page makes.
+        if (!event.clipboardData!.files.length) Object.defineProperty(event, "clipboardData", { value: data });
+        document.dispatchEvent(event);
       },
       width,
       height,
@@ -368,6 +417,7 @@ export class Editor {
 
   /** The finished download that `action` starts. */
   private async download(action: () => Promise<void>): Promise<{ name: string; content: Buffer }> {
+    if (isFirefox) return this.downloadInFirefox(action);
     const session = await this.page.createCDPSession();
     try {
       const finished = new Promise<{ name: string; content: Buffer }>((resolve, reject) => {
@@ -391,6 +441,27 @@ export class Editor {
     } finally {
       await session.detach();
     }
+  }
+
+  private async downloadInFirefox(action: () => Promise<void>): Promise<{ name: string; content: Buffer }> {
+    await action();
+    // The files stay, as Firefox still notes something in them when they are whole.
+    const newOnes = () => readdirSync(this.downloads).filter((name) => !taken.has(join(this.downloads, name)));
+    let names: string[] = [];
+    let before = "";
+    for (const giveUpAt = Date.now() + TIMEOUT; Date.now() < giveUpAt; await Bun.sleep(50)) {
+      names = newOnes();
+      const path = join(this.downloads, names[0] ?? "");
+      const now = `${names.join("/")} ${statSync(path, { throwIfNoEntry: false })?.size}`;
+      const isStill = now === before;
+      before = now;
+      // Until it is whole, it is empty, has another name, or has a neighbour that ends with ".part".
+      if (!isStill || names.length !== 1 || names[0]!.endsWith(".part") || now.endsWith(" 0")) continue;
+      taken.add(path);
+      // The second one of the same name gets a number.
+      return { name: names[0]!.replace(/\(\d+\)(?=\.\w+$)/, ""), content: readFileSync(path) };
+    }
+    throw new Error(`Nothing was downloaded: ${names.join() || "no file"}.`);
   }
 
   async save(): Promise<{ name: string; text: string; scene: Scene }> {
@@ -481,7 +552,7 @@ export class Editor {
   ): Promise<{ duration: number; pictures: Picture[] }> {
     const type = name.endsWith(".mp4") ? "video/mp4" : "video/webm";
     const { duration, urls } = await this.page.evaluate(
-      async (base64, type, times) => {
+      async (base64, type, times, isFirefox) => {
         let duration = 0;
         const url = URL.createObjectURL(await (await fetch(`data:${type};base64,${base64}`)).blob());
         const urls: string[] = [];
@@ -496,7 +567,8 @@ export class Editor {
           ({ duration } = video);
           await new Promise((resolve) => {
             video.onseeked = resolve;
-            video.currentTime = time;
+            // At the very end, less than a thousandth after the last picture, Firefox can show the first one.
+            video.currentTime = isFirefox ? Math.min(time, duration - 0.005) : time;
           });
           const canvas = document.createElement("canvas");
           canvas.width = video.videoWidth;
@@ -516,6 +588,7 @@ export class Editor {
       content.toString("base64"),
       type,
       times,
+      isFirefox,
     );
     const pictures: Picture[] = [];
     for (const url of urls) pictures.push(await this.pixels(url));

@@ -4,6 +4,7 @@ import { FRAME_RATE, getPreview, type Recording } from "./trails";
 import JSZip from "jszip";
 import GIF from "gif.js";
 import { FrameEncoder, findVideoConfig, type VideoConfig } from "./encode_video";
+import { finishWebm } from "./finish_webm";
 
 const gifWorkerUrl = new URL(
   "../../assets/gif.worker.js",
@@ -313,7 +314,9 @@ const recordVideo = async (
     setPlaying(true);
     await finished;
     console.log(`[export] ${sceneStateId} video loop finished`);
-    videoBlob = await recorder.stop();
+    const recorded = await recorder.stop();
+    // Without its duration and an index, a browser can't go to its end.
+    videoBlob = (await finishWebm(recorded).catch(() => null)) ?? recorded;
   } finally {
     stream.getTracks().forEach((track) => track.stop());
   }

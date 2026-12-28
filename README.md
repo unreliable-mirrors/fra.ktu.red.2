@@ -36,6 +36,13 @@ them in the usual places or in `BROWSER_PATH`. `fixtures/` has a saved file for 
 open, export what the preview shows and save the same. For a new shader, `bun tests/browser/make_fixtures.ts` writes
 the missing file. The others stand for files that people have, so they are never made again.
 
+With the path of a `firefox.exe` in `TEST_FIREFOX`, the same tests run in that Firefox, with the graphics card and a
+pretended camera. The CI only has Chrome, so run them after changing an export, a recording or the camera:
+
+```sh
+TEST_FIREFOX=C:/somewhere/firefox/firefox.exe bun run test:browser
+```
+
 ### Changing the library
 
 `package.json` pins one exact version of the library. After a new one is published, raise it with

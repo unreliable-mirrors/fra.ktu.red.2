@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { FrameEncoder, findVideoConfig, h264Level, videoConfigs, type VideoConfig } from "../../src/editor/helpers/encode_video";
+import { countFromFirst, FrameEncoder, findVideoConfig, h264Level, videoConfigs, type VideoConfig } from "../../src/editor/helpers/encode_video";
 import { type EncodedPicture, writeMp4 } from "../../src/editor/helpers/write_mp4";
 
 const nameOf = ({ codec, hardwareAcceleration }: VideoEncoderConfig) =>
@@ -44,6 +44,8 @@ describe("encoding frame by frame (#85)", () => {
   /** The frame at which it fails. */
   let failsAt: number;
   let leavesOut: number;
+  /** Whether it gives every second frame before the one in front of it, and each with the time of the next, as Firefox does. */
+  let isLikeFirefox: boolean;
   let openFrames: number;
   let openEncoders: number;
   let mostWaiting: number;
@@ -86,7 +88,9 @@ describe("encoding frame by frame (#85)", () => {
           this.close();
           this.callbacks.error(new Error("The encoder broke."));
         } else if (frame !== leavesOut) {
-          const chunk = { timestamp, type: keyFrame ? "key" : "delta", byteLength: 2, copyTo: (to: Uint8Array) => to.set([frame, 7]) };
+          const shown = isLikeFirefox && frame > 0 ? frame + (frame % 2 ? 1 : -1) : frame;
+          const time = isLikeFirefox ? Math.round(((shown + 1) * 1e6) / 30) : timestamp;
+          const chunk = { timestamp: time, type: keyFrame ? "key" : "delta", byteLength: 2, copyTo: (to: Uint8Array) => to.set([frame, 7]) };
           this.callbacks.output(chunk, { decoderConfig: { codec: this.codec, description: new Uint8Array([1, 2, 3]).buffer } });
         }
       });
@@ -113,6 +117,7 @@ describe("encoding frame by frame (#85)", () => {
     unsupported = [];
     failing = [];
     failsAt = leavesOut = -1;
+    isLikeFirefox = false;
     openFrames = openEncoders = mostWaiting = 0;
     Object.assign(globalThis, { VideoEncoder: FakeEncoder, VideoFrame: FakeFrame });
   });
@@ -139,6 +144,25 @@ describe("encoding frame by frame (#85)", () => {
     expect(mostWaiting).toBeLessThanOrEqual(4);
     const pictures = file.subarray(file.indexOf("mdat") + 4);
     expect([...pictures]).toEqual(Array.from({ length: 70 }, (_, i) => [i, 7]).flat());
+  });
+
+  test("the numbers of the frames can begin later than at 0, in another order too", async () => {
+    isLikeFirefox = true;
+    const file = Buffer.from(await (await encode(37)).arrayBuffer());
+    const at = file.indexOf("ctts") + 4;
+    const delay = file.readUInt32BE(file.indexOf("elst") + 4 + 12);
+    const shown = Array.from({ length: 37 }, (_, i) => (i * 1000 + file.readUInt32BE(at + 12 + i * 8) - delay) / 1000);
+    expect(shown.slice(0, 5)).toEqual([0, 2, 1, 4, 3]);
+    expect(shown.sort((a, b) => a - b)).toEqual([...Array(37).keys()]);
+  });
+
+  test("a number that is missing or there twice is an error, and right ones stay as they are", () => {
+    const pictures = (...frames: number[]) => frames.map((frame) => ({ frame, isKey: false, data: new Blob() }));
+    expect(countFromFirst(pictures(0, 2, 1))).toEqual(pictures(0, 2, 1));
+    expect(countFromFirst(pictures(1, 3, 2))).toEqual(pictures(0, 2, 1));
+    for (const wrong of [[0, 1, 3], [1, 2, 4], [0, 1, 1], [1, 1, 3]]) {
+      expect(() => countFromFirst(pictures(...wrong))).toThrow("wrong times");
+    }
   });
 
   test("an encoder that breaks, or leaves out a frame, makes no video", async () => {
