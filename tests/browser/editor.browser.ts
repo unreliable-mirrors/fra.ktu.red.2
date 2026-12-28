@@ -808,7 +808,8 @@ describe("the camera of a layer (#27)", () => {
     expect(await cameraMenu(editor)).toEqual({ chosen: FAKE[1], options: ["Default camera", ...FAKE] });
     expect(await editor.history()).toEqual(["SetLayerField", "AddLayer"]);
     const { scene } = await editor.save();
-    expect((await editor.preview()).colours()).toBeGreaterThan(1);
+    // It is chosen before its first picture is there.
+    while ((await editor.preview()).colours() === 1) await editor.frames();
 
     await editor.click("Undo");
     await cameraRuns(editor, FAKE[0]);
@@ -906,14 +907,16 @@ describe("a picture from a camera layer (#26)", () => {
         return new Promise<void>((resolve) => setTimeout(resolve, 500));
       }, still);
     const negative = parse("shader_negative").layers.at(-1).shaders[0];
-    await openCamera(editor, { hFlip: true, angle: 30, shaders: [negative] });
+    // All of it is in the scene, also its corners, which have the most colours.
+    const settings = { hFlip: true, angle: 30, fillCanvas: false, scale: 0.4, shaders: [negative] };
+    await openCamera(editor, settings);
     await takePictureIs(editor, "");
 
     await stand(true);
     const camera = await editor.preview();
-    expect(camera.colours()).toBeGreaterThan(50);
+    expect(camera.colours()).toBeGreaterThan(10);
     await editor.click("Take picture");
-    await editor.pictureDrawn("640x480");
+    await editor.pictureDrawn("1920x1080");
     const picture = await editor.preview();
     let difference = 0;
     for (let i = 0; i < 96 * 128; i++) {
@@ -933,7 +936,7 @@ describe("a picture from a camera layer (#26)", () => {
 
     await editor.click("Undo");
     expect(await editor.layers()).toHaveLength(2);
-    expect((await editor.save()).scene).toEqual(completed(withCamera({ hFlip: true, angle: 30, shaders: [negative] })));
+    expect((await editor.save()).scene).toEqual(completed(withCamera(settings)));
     await editor.frames(4);
     expect((await editor.preview()).differs(picture)).toBeGreaterThan(0.01);
     await editor.click("Redo");
@@ -942,12 +945,12 @@ describe("a picture from a camera layer (#26)", () => {
     // The autosave has it, and so does the file.
     await editor.load();
     await editor.click("Restore Session");
-    await editor.pictureDrawn("640x480");
+    await editor.pictureDrawn("1920x1080");
     expect((await editor.save()).scene).toEqual(scene);
     expect((await editor.preview()).differs(picture)).toBe(0);
     await editor.load();
     await editor.openFile(text);
-    await editor.pictureDrawn("640x480");
+    await editor.pictureDrawn("1920x1080");
     expect((await editor.preview()).differs(picture)).toBe(0);
   });
 });
@@ -959,6 +962,8 @@ describe("recording a camera layer (#14)", () => {
   /** The page gets a camera that is black when a recording begins, and gets lighter as time passes. */
   const openGreyCamera = async (editor: Editor) => {
     await editor.allowCamera();
+    // For after a reload, when the page has the browser's cameras again.
+    await editor.useSmallCameras();
     await editor.page.evaluate((perSecond) => {
       navigator.mediaDevices.getUserMedia = async () => {
         const canvas = document.createElement("canvas");
@@ -1202,6 +1207,7 @@ describe("the recordings that run, beside the playback buttons (#104)", () => {
   const NAMES = ["camera_1", "a_camera_with_a_name_that_is_much_longer_than_the_panel_is_wide"];
   const openTwoCameras = async (editor: Editor) => {
     await editor.allowCamera();
+    await editor.useSmallCameras();
     const scene = withCamera({ fillCanvas: false, scale: 0.5 });
     scene.layers.push({ ...scene.layers[1], id: 6, name: NAMES[1], panX: 0.5 });
     await editor.openFile(JSON.stringify(scene));
@@ -1396,11 +1402,11 @@ describe("the anchor and the angle of a layer (#17)", () => {
     await editor.openFile(JSON.stringify(scene));
     await cameraRuns(editor, "fake_device_0");
     const NOTHING = [255, 0, 255, 255];
-    // 640 by 480, so 43 by 32 here.
+    // 1920 by 1080 (#102), so 57 by 32 here.
     while (String((await editor.preview()).at(90, 120)) === String(NOTHING)) await editor.frames();
     const picture = await editor.preview();
-    for (const [x, y] of [[55, 98], [94, 98], [55, 126]] as const) expect(picture.at(x, y)).not.toEqual(NOTHING);
-    for (const [x, y] of [[50, 120], [90, 93], [5, 5]] as const) expect(picture.at(x, y)).toEqual(NOTHING);
+    for (const [x, y] of [[41, 98], [94, 98], [41, 126]] as const) expect(picture.at(x, y)).not.toEqual(NOTHING);
+    for (const [x, y] of [[36, 120], [90, 93], [5, 5]] as const) expect(picture.at(x, y)).toEqual(NOTHING);
   });
 });
 

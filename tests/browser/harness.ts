@@ -189,6 +189,23 @@ export class Editor {
     await this.page.browserContext().overridePermissions(server.url.origin, allowed ? ["camera"] : []);
   }
 
+  /**
+   * The browser's cameras give 640 by 480, also after a reload, whatever the editor asks for. For tests that export or record:
+   * without a graphics card, an export takes three times as long beside a camera of 1920 by 1080 (#102).
+   */
+  async useSmallCameras() {
+    const limit = () => {
+      const devices = navigator.mediaDevices;
+      const original = devices.getUserMedia;
+      devices.getUserMedia = function (constraints) {
+        const video = Object.assign({}, constraints?.video, { width: { ideal: 640 }, height: { ideal: 480 } });
+        return original.call(this, { ...constraints, video });
+      };
+    };
+    await this.page.evaluate(limit);
+    await this.page.evaluateOnNewDocument(limit);
+  }
+
   /** Clicks the button with exactly this text, with the mouse. */
   async click(text: string, inside = "#uiContainer") {
     const button = await this.page.waitForFunction(
