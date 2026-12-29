@@ -68,6 +68,7 @@ const TIMED_SHADERS: ReadonlySet<ShaderType> = new Set<ShaderType>([
   "movement_extraction",
   "datamosh",
   "feedback",
+  "time_slice",
 ]);
 
 /** What the library makes of a layer or shader. */
