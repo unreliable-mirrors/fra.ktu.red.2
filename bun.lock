@@ -9,7 +9,7 @@
         "@tauri-apps/plugin-opener": "^2",
         "@types/gif.js": "^0.2.5",
         "chartist": "^1.5.0",
-        "fra.ktu.red-component": "0.1.0-alpha.80",
+        "fra.ktu.red-component": "0.1.0-alpha.81",
         "gif.js": "^0.2.0",
         "jszip": "^3.10.1",
         "pixi.js": "8.24.0",
@@ -219,7 +219,7 @@
 
     "fdir": ["fdir@6.5.0", "", { "peerDependencies": { "picomatch": "^3 || ^4" }, "optionalPeers": ["picomatch"] }, "sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg=="],
 
-    "fra.ktu.red-component": ["fra.ktu.red-component@0.1.0-alpha.80", "", { "dependencies": { "js-md5": "^0.8.3", "jszip": "^3.10.1", "pixi.js": "^8.18.1", "rand-seed": "^3.0.0" } }, "sha512-Lv76hOD6ADmLJ2WzP977Y+XMioTwboE/FZBmmi1tSqcewraFET+sSCERPhwSGfLF4H9N+1QgYNmL0LB5x0qqBA=="],
+    "fra.ktu.red-component": ["fra.ktu.red-component@0.1.0-alpha.81", "", { "dependencies": { "js-md5": "^0.8.3", "jszip": "^3.10.1", "pixi.js": "^8.18.1", "rand-seed": "^3.0.0" } }, "sha512-GzGCjKoHAi/hfp+QJw58QxiWF+xt4Z41U57R2K8Ew67nbhYq3YiWFRndNI1Q5piNbhmxhlhZXXfwBe7v5pnp6g=="],
 
     "fsevents": ["fsevents@2.3.3", "", { "os": "darwin" }, "sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw=="],
 
