@@ -2298,6 +2298,59 @@ describe("trails (#59)", () => {
     await editor.choose("shaders-panel", label, "Itself");
     expect(await chosen()).toBeNull();
   });
+
+  inEditorAlone("Feedback shows the same in the preview and in every export, begins afresh in each, and can be undone (#131)", async (editor) => {
+    const scene = { ...(await plain(editor, "red", { scale: 0.15, signaledFields: { panX: "scene.elapsedRatio" } })), trailFade: 1 };
+    const feedback = parse("shader_feedback").shaders[0];
+    scene.shaders = [{ ...feedback, id: 91, zoom: 1, turn: 0 }];
+    await show(editor, scene);
+    const sequence = await editor.exportSequence();
+    // The shape is 19 pixels wide. At step 30 it is at 87, and it left the other places after 23, 13 and 3 steps.
+    const levels = (picture: Picture) => [85, 58, 29, 4].map((x) => picture.at(x, 64)[0]!);
+    const isNear = (seen: number[], wanted: number[], by: number) =>
+      seen.forEach((level, i) => expect(Math.abs(level - wanted[i]!)).toBeLessThanOrEqual(by));
+    expect(levels(sequence[0]!)).toEqual([0, 0, 0, 255]);
+    const [now, soon, later, last] = levels(sequence[30]!) as [number, number, number, number];
+    expect(now).toBe(255);
+    expect(soon).toBeWithin(140, 220);
+    expect(later).toBeWithin(60, soon - 30);
+    expect(last).toBeWithin(20, later - 15);
+    expect((await editor.exportSequence()).map((picture, i) => picture.differs(sequence[i]!))).toEqual(sequence.map(() => 0));
+
+    for (let i = 0; i < 15; i++) {
+      await editor.page.click("#skip-next");
+      await editor.frames();
+    }
+    // Time stands still, and nothing goes on.
+    await editor.frames(5);
+    const before = await editor.preview();
+    expect(before.differs(sequence[15]!)).toBe(0);
+    const { pictures } = await editor.exportGif();
+    isNear(levels(pictures[2]!), levels(sequence[32]!), 8);
+    const [encoded] = await editor.exportVideo(during(30));
+    isNear(levels(encoded!), levels(sequence[30]!), 8);
+    expect((await editor.preview()).differs(before)).toBe(0);
+
+    await editor.page.click("shaders-panel shader-item .title");
+    await editor.set("shaders-panel", "shiftY", "-20");
+    await editor.frames();
+    expect((await editor.preview()).differs(before)).toBeGreaterThan(0.005);
+    await editor.click("Undo");
+    await editor.frames();
+    expect((await editor.preview()).differs(before)).toBe(0);
+    expect((await editor.save()).scene.shaders).toEqual(scene.shaders);
+
+    // The steps are as long however often it is drawn. At 15 frames per second each second step is made up for.
+    await editor.stopPlayback();
+    await editor.takeOverClock();
+    for (const [framesPerSecond, by] of [[60, 0], [15, 12]] as const) {
+      await editor.page.click("#play-pause");
+      await editor.pass(1000, framesPerSecond);
+      isNear(levels(await editor.preview()), levels(sequence[30]!), by);
+      await editor.page.click("#stop");
+      await editor.pass(1, 1);
+    }
+  });
 });
 
 describe("trails under a background with alpha (#90)", () => {

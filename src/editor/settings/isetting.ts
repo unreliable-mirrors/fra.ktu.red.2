@@ -18,6 +18,7 @@ import { CROSSES_SHADER_SETTINGS } from "./shaders/crosses_shader_settings";
 import { DATAMOSH_SHADER_SETTINGS } from "./shaders/datamosh_shader_settings";
 import { DRIP_SHADER_SETTINGS } from "./shaders/drip_shader_settings";
 import { DROP_SHADOW_SHADER_SETTINGS } from "./shaders/drop_shadow_shader_settings";
+import { FEEDBACK_SHADER_SETTINGS } from "./shaders/feedback_shader_settings";
 import { HALFTONE_SHADER_SETTINGS } from "./shaders/halftone_shader_settings";
 import { HLINES_SHADER_SETTINGS } from "./shaders/hlines_shader_settings";
 import { HNOISE_SHADER_SETTINGS } from "./shaders/hnoise_shader_settings";
@@ -108,6 +109,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   kaleidoscope: KALEIDOSCOPE_SHADER_SETTINGS,
   drip: DRIP_SHADER_SETTINGS,
   datamosh: DATAMOSH_SHADER_SETTINGS,
+  feedback: FEEDBACK_SHADER_SETTINGS,
   recolour: RECOLOUR_SHADER_SETTINGS,
   dual_recolour: DUAL_RECOLOUR_SHADER_SETTINGS,
   palette_recolour: PALETTE_RECOLOUR_SHADER_SETTINGS,
