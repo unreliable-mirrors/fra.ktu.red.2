@@ -9,6 +9,7 @@ import {
   BnwShader,
   ChromaShader,
   CrossesShader,
+  DripShader,
   DropShadowShader,
   DataStore,
   DisplayLayerState,
@@ -163,6 +164,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "kaleidoscope":
           shaderState = KaleidoscopeShader.getDefaultState("editorScene");
+          break;
+        case "drip":
+          shaderState = DripShader.getDefaultState("editorScene");
           break;
         case "outer_glow":
           shaderState = OuterGlowShader.getDefaultState("editorScene");
