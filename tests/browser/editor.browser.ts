@@ -2655,3 +2655,209 @@ describe("trails under a background with alpha (#90)", () => {
     });
   }
 });
+
+describe("a scene in which nothing changes isn't drawn (#127)", () => {
+  /** With `takeOverClock`: long enough for it to stand still, and short enough that it isn't looked at again right after. */
+  const settle = async (editor: Editor) => {
+    await editor.pass(1700, 60);
+    // The graphics card answers between two ticks.
+    for (let i = 0; i < 20; i++) {
+      await Bun.sleep(5);
+      await editor.pass(20, 50);
+    }
+  };
+  /** In half a second at most one drawing, of the scene and of the picture that it becomes. */
+  const isStill = async (editor: Editor) => {
+    await editor.drawCalls();
+    await editor.pass(500, 60);
+    const still = await editor.drawCalls();
+    await editor.pass(1000, 60);
+    // Once in each second it is looked at again.
+    return { still, again: await editor.drawCalls() };
+  };
+  const expectStill = async (editor: Editor, name = "") => {
+    const { still, again } = await isStill(editor);
+    expect([name, still < 60, again > 0, again < 120]).toEqual([name, true, true, true]);
+  };
+  const wake = (editor: Editor) => editor.page.evaluate(() => void window.dispatchEvent(new Event("focus")));
+  const wipe = (editor: Editor) =>
+    editor.page.$eval(".red-viewer canvas", (canvas) => {
+      const gl = (canvas as HTMLCanvasElement).getContext("webgl2")!;
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    });
+
+  inEditor("paused and playing, and every edit is seen in the next frame", async (editor) => {
+    const original = await show(editor, parse("picture"));
+    await editor.takeOverClock();
+    await settle(editor);
+    await expectStill(editor, "paused");
+    await editor.page.click("#play-pause");
+    await settle(editor);
+    await expectStill(editor, "playing");
+    await editor.page.click("#play-pause");
+    await editor.page.click("layer-item .title");
+
+    let before = original;
+    const changes = async (what: string, action: () => Promise<unknown>) => {
+      await settle(editor);
+      await action();
+      await editor.pass(17, 60);
+      const after = await editor.preview();
+      expect([what, after.width !== before.width || after.differs(before) > 0.001]).toEqual([what, true]);
+      await settle(editor);
+      expect([what, (await editor.preview()).differs(after)]).toEqual([what, 0]);
+      before = after;
+    };
+    await changes("a setting", () => editor.set("layers-panel", "panX", "0.9"));
+    await changes("undo", () => editor.click("Undo"));
+    expect(before.differs(original)).toBe(0);
+    await changes("redo", () => editor.click("Redo"));
+    await changes("a shader", () => editor.click("negative", "shaders-panel"));
+    await changes("undo of a shader", () => editor.click("Undo"));
+    await changes("another size", () => editor.setInfo("Width", 80));
+    await changes("the first size", () => editor.setInfo("Width", original.width));
+  });
+
+  inEditor("the mouse, the time and modulators wake it", async (editor) => {
+    const scene = parse("picture");
+    const following = (signal: string, modulators: any[] = []) => ({
+      ...structuredClone(scene),
+      layers: [scene.layers[0], { ...scene.layers[1], signaledFields: { panX: signal } }],
+      modulators,
+    });
+    await show(editor, following("scene.mouseX"));
+    const box = (await (await editor.page.$(".red-viewer canvas"))!.boundingBox())!;
+    await editor.page.mouse.move(box.x + 10, box.y + 20);
+    await Bun.sleep(1500);
+    const left = await editor.preview();
+    await editor.page.mouse.move(box.x + 80, box.y + 20);
+    await editor.frames(3);
+    expect((await editor.preview()).differs(left)).toBeGreaterThan(0.1);
+
+    const [lfo] = parse("modulator_lfo").modulators;
+    for (const opened of [following("scene.elapsedRatio"), following(`modulator.${lfo.name}`, [{ ...lfo, hz: 1 }])]) {
+      const paused = await show(editor, opened);
+      await Bun.sleep(1200);
+      await editor.page.click("#play-pause");
+      await Bun.sleep(300);
+      const playing = await editor.preview();
+      expect(playing.differs(paused)).toBeGreaterThan(0.01);
+      await Bun.sleep(200);
+      expect((await editor.preview()).differs(playing)).toBeGreaterThan(0.01);
+    }
+  });
+
+  inEditor("what loads late, a video after seeking and a camera are seen", async (editor) => {
+    await editor.newFile();
+    await editor.stopPlayback();
+    await Bun.sleep(1200);
+    await editor.pastePicture(302, 536);
+    expect((await editor.preview()).colours()).toBeGreaterThan(50);
+
+    const clip = "data:video/webm;base64," + readFileSync(`${FIXTURES}/clip.webm`).toString("base64");
+    const scene = parse("picture");
+    Object.assign(scene.layers[1], { fillCanvas: true, imageHash: "clip" });
+    await editor.openFile(JSON.stringify({ ...scene, assets: { clip }, duration: 1.2 }));
+    const grey = async () => (await editor.preview()).at(48, 64)[0]!;
+    await editor.page.click("#play-pause");
+    while ((await grey()) < 40) await editor.frames();
+    await editor.stopPlayback();
+    while ((await grey()) > 12) await editor.frames();
+    await Bun.sleep(1200);
+    for (let i = 0; i < 10; i++) await editor.page.click("#skip-next");
+    while ((await grey()) < 40) await editor.frames();
+
+    // The picture of the camera that the browser pretends to have moves all the time, also while the scene is paused.
+    if (isFirefox) return;
+    await editor.useSmallCameras();
+    await editor.allowCamera();
+    await editor.newFile();
+    await editor.stopPlayback();
+    await editor.page.click("add-layer-button:nth-of-type(3) button");
+    while ((await editor.preview()).colours() < 2) await editor.frames();
+    await Bun.sleep(1500);
+    const first = await editor.preview();
+    await Bun.sleep(700);
+    expect((await editor.preview()).differs(first)).toBeGreaterThan(0.001);
+  });
+
+  inEditor("a trail goes on fading, and then the preview stands still", async (editor) => {
+    const scene = parse("picture");
+    scene.layers.shift();
+    Object.assign(scene.layers[0], { scale: 0.3, panX: 0.2 });
+    await show(editor, { ...scene, trailFade: 0.03 });
+    await editor.takeOverClock();
+    await editor.pass(200, 60);
+    await editor.page.click("layer-item .title");
+    await editor.set("layers-panel", "panX", "0.8");
+    let last = Infinity;
+    const trail = async () => {
+      const picture = await editor.preview();
+      let sum = 0;
+      for (let y = 0; y < picture.height; y++) for (let x = 0; x < 30; x++) sum += picture.at(x, y)[1]!;
+      return sum;
+    };
+    for (let i = 0; i < 5; i++) {
+      await editor.pass(700, 60);
+      const now = await trail();
+      expect(now).toBeLessThan(last);
+      last = now;
+    }
+    await editor.pass(10_000, 60);
+    expect(await trail()).toBe(0);
+    await settle(editor);
+    await expectStill(editor);
+  });
+
+  inEditor("it is drawn again after a while, when the tab comes back, and when the graphics card does", async (editor) => {
+    const scene = parse("shader_blur");
+    const original = await show(editor, scene);
+    await editor.takeOverClock();
+    await settle(editor);
+    await wipe(editor);
+    expect((await editor.preview()).differs(original)).toBeGreaterThan(0.5);
+    await editor.pass(1000, 60);
+    expect((await editor.preview()).differs(original)).toBe(0);
+    await settle(editor);
+    await wipe(editor);
+    await editor.page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await editor.pass(17, 60);
+    expect((await editor.preview()).differs(original)).toBe(0);
+
+    await settle(editor);
+    const loseAndRestore = async () => {
+      const canvas = document.querySelector<HTMLCanvasElement>(".red-viewer canvas")!;
+      const extension = canvas.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+      const restored = new Promise((resolve) => canvas.addEventListener("webglcontextrestored", resolve, { once: true }));
+      extension.loseContext();
+      (window as any).pass(17);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      extension.restoreContext();
+      await restored;
+    };
+    await editor.page.evaluate(loseAndRestore);
+    await editor.pass(100, 60);
+    expect((await editor.preview()).differs(original)).toBe(0);
+    editor.errors = editor.errors.filter((error) => !/context/i.test(error));
+  });
+
+  // In groups, as each takes a while without a graphics card.
+  const groups = 4;
+  for (let group = 0; group < groups; group++) {
+    inEditor(`the preview of every shader is up to date while it plays (${group + 1} of ${groups})`, async (editor) => {
+      for (const type of AVAILABLE_SHADERS.filter((_, i) => i % groups === group)) {
+        await editor.load();
+        await show(editor, parse(`shader_${type}`));
+        await editor.takeOverClock();
+        await editor.page.click("#play-pause");
+        // Its time went on since it was drawn last, if it was thought to be still.
+        await editor.pass(1450, 20);
+        const seen = await editor.preview();
+        await wake(editor);
+        await editor.page.click("#play-pause");
+        await editor.pass(1, 1);
+        expect([type, (await editor.preview()).differs(seen)]).toEqual([type, 0]);
+      }
+    });
+  }
+});

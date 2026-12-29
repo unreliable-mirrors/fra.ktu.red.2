@@ -43,6 +43,12 @@ pretended camera. The CI only has Chrome, so run them after changing an export, 
 TEST_FIREFOX=C:/somewhere/firefox/firefox.exe bun run test:browser
 ```
 
+### What the preview draws
+
+A scene in which nothing changes isn't drawn again (`src/editor/helpers/scene_changes.ts`). A new kind of layer or shader counts as
+changing all the time, which is right but costs battery. When its picture follows from its settings alone, or from the scene's time too,
+add the shader to the list there that says so.
+
 ### Changing the library
 
 `package.json` pins one exact version of the library. After a new one is published, raise it with

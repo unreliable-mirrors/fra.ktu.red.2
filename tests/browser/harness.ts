@@ -148,6 +148,15 @@ function prepare() {
       return original.apply(this, args);
     };
   }
+
+  (window as any).drawCalls = 0;
+  for (const name of ["drawElements", "drawArrays"] as const) {
+    const original = WebGL2RenderingContext.prototype[name] as Function;
+    (WebGL2RenderingContext.prototype as any)[name] = function (...args: any[]) {
+      (window as any).drawCalls++;
+      return original.apply(this, args);
+    };
+  }
 }
 
 /** Width and height from the header of a PNG in a data URL. */
@@ -270,6 +279,15 @@ export class Editor {
     await this.page.evaluate(async (count) => {
       for (let i = 0; i < count; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
     }, count);
+  }
+
+  /** How often the graphics card was told to draw something since the last call. */
+  drawCalls(): Promise<number> {
+    return this.page.evaluate(() => {
+      const { drawCalls } = window as any;
+      (window as any).drawCalls = 0;
+      return drawCalls;
+    });
   }
 
   history(): Promise<string[]> {

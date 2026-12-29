@@ -19,6 +19,7 @@ import {
   EventDispatcher,
   keepPicturesApart,
 } from "fra.ktu.red-component";
+import { SceneChanges } from "./scene_changes";
 import { getTrailFade } from "./trail_fade";
 
 /** So often a drawing stays, in the preview and in exports, whatever the screen does. */
@@ -28,6 +29,14 @@ const STEP_MS = 1000 / FRAME_RATE;
 const ROUNDING_MS = 0.01;
 /** After a pause, such as in a tab that wasn't shown, no more than this is caught up with. */
 const MOST_STEPS = FRAME_RATE;
+
+/** So long after the last change the scene is still drawn at every tick, and at least so often. */
+const AWAKE_MS = 500;
+const AWAKE_DRAWINGS = 5;
+/** And from then on once in so long, in case that something changed which `SceneChanges` doesn't know of (ADR 0017). */
+const LOOK_AGAIN_MS = 1000;
+/** So many steps of the trails are looked ahead, more than there are until then. */
+const STEPS_AHEAD = 2 * FRAME_RATE;
 
 const TRANSPARENT = [0, 0, 0, 0] as [number, number, number, number];
 
@@ -128,6 +137,42 @@ void main() {
   for (int i = 0; i < int(uCount); i++) {
     finalColor = drawing + floor(finalColor * 255.0 * rest) / 255.0;
   }
+}`;
+
+/**
+ * Draws nothing, but the graphics card tells whether it got to a pixel: that is one which the next steps with the same
+ * drawing would change, in the 8 bits that the canvas and a picture file have. What is kept only ever moves in one
+ * direction then, so it is enough to compare with the last of them.
+ */
+const UNSETTLED_FRAGMENT = `${DRAWING_FRAGMENT}
+const float STEPS_AHEAD = ${STEPS_AHEAD}.0;
+uniform sampler2D uKept;
+uniform float uFade;
+
+void main() {
+  ivec2 place = ivec2(vPosition);
+  vec4 drawing = drawingAt(place);
+  vec4 kept = texelFetch(uKept, place, 0);
+  float shown = (1.0 - drawing.a) * (1.0 - uFade);
+  float loss = drawing.a + uFade * (1.0 - drawing.a);
+  float rest = pow(1.0 - loss, STEPS_AHEAD);
+  vec4 later = kept * rest + (loss > 0.0 ? drawing * (1.0 - rest) / loss : vec4(0.0));
+  vec4 now = floor((drawing + kept * shown) * 255.0 + 0.5);
+  if (now == floor((drawing + later * shown) * 255.0 + 0.5)) discard;
+  finalColor = vec4(0.0);
+}`;
+
+/** The same for what is kept in 8 bits, where rounding decides what a step does: only where nothing builds up or fades. */
+const COARSE_UNSETTLED_FRAGMENT = `${DRAWING_FRAGMENT}
+uniform sampler2D uKept;
+uniform float uFade;
+
+void main() {
+  ivec2 place = ivec2(vPosition);
+  vec4 drawing = drawingAt(place);
+  bool isEmpty = drawing == vec4(0.0) && (uFade == 0.0 || texelFetch(uKept, place, 0) == vec4(0.0));
+  if (drawing.a == 1.0 || uFade == 1.0 || isEmpty) discard;
+  finalColor = vec4(0.0);
 }`;
 
 const createLayer = (
@@ -275,6 +320,9 @@ class Trails {
   });
   private readonly nothing = new Container();
   private readonly formats: Formats;
+  private readonly unsettledLayer: Mesh<PlaneGeometry, Shader>;
+  /** Asks the graphics card whether the next steps would change the picture. The answer takes a moment. */
+  private question: WebGLQuery | null = null;
 
   constructor(private readonly application: Application) {
     this.formats = formatsOf(application.renderer as object);
@@ -287,6 +335,14 @@ class Trails {
     this.stepsLayers.addChild(this.lossLayer, this.stepsLayer);
     this.coarseFadeLayer.blendMode = "none";
     this.coarseFade.addChild(this.coarseFadeLayer);
+    this.unsettledLayer = createLayer(
+      this.formats === COARSE ? COARSE_UNSETTLED_FRAGMENT : UNSETTLED_FRAGMENT,
+      {
+        uKept: Texture.EMPTY.source,
+        uDrawing: Texture.EMPTY.source,
+        steps: this.steps,
+      },
+    );
   }
 
   get isEmpty(): boolean {
@@ -306,11 +362,69 @@ class Trails {
         clearColor: TRANSPARENT,
       }),
     );
+    this.paint();
+  }
+
+  /** The same as `draw` for a scene that looks as it did, without drawing it. */
+  drawSame(): void {
+    if (!this.newest) return;
+    this.staying ??= this.newest;
+    this.paint();
+  }
+
+  /** The newest drawing over what is kept. */
+  private paint(): void {
     this.steps.uniforms.uFade = getTrailFade();
-    fitLayer(this.pictureLayer, this.newest);
-    this.pictureLayer.shader!.resources.uKept = this.kept.source;
-    this.pictureLayer.shader!.resources.uDrawing = this.newest.source;
+    this.connect(this.pictureLayer, this.newest!);
     this.pictureLayer.visible = true;
+  }
+
+  private connect(layer: Mesh<PlaneGeometry, Shader>, drawing: Texture): void {
+    fitLayer(layer, drawing);
+    layer.shader!.resources.uKept = this.kept.source;
+    layer.shader!.resources.uDrawing = drawing.source;
+  }
+
+  /**
+   * To be called once the picture is on the canvas. Whether it stays as it is for the next `STEPS_AHEAD` steps, if the
+   * drawing stays the same, is known a few ticks later.
+   */
+  askIfSettled(): void {
+    const { renderer } = this.application;
+    const { gl } = renderer as { gl?: WebGL2RenderingContext };
+    if (!gl || !this.newest) return;
+    this.forgetQuestion();
+    this.question = gl.createQuery();
+    if (!this.question) return;
+    this.connect(this.unsettledLayer, this.newest);
+    gl.beginQuery(gl.ANY_SAMPLES_PASSED, this.question);
+    renderer.render({ container: this.unsettledLayer, clear: false });
+    gl.endQuery(gl.ANY_SAMPLES_PASSED);
+  }
+
+  get isAsking(): boolean {
+    return !!this.question;
+  }
+
+  /** The answer, once: undefined as long as there is none. */
+  readAnswer(): boolean | undefined {
+    const { gl } = this.application.renderer as { gl?: WebGL2RenderingContext };
+    if (!gl || !this.question) return undefined;
+    if (!gl.getQueryParameter(this.question, gl.QUERY_RESULT_AVAILABLE)) {
+      return undefined;
+    }
+    const isSettled =
+      !gl.isContextLost() &&
+      !gl.getQueryParameter(this.question, gl.QUERY_RESULT);
+    this.forgetQuestion();
+    return isSettled;
+  }
+
+  /** The scene changed meanwhile. */
+  forgetQuestion(): void {
+    const { gl } = this.application.renderer as { gl?: WebGL2RenderingContext };
+    if (this.question) gl?.deleteQuery(this.question);
+    this.question = null;
   }
 
   /** So many steps are over: their drawing stays, once for each, and what was kept before fades as often. */
@@ -392,6 +506,7 @@ class Trails {
   }
 
   destroy(): void {
+    this.forgetQuestion();
     this.letGo();
     for (const layer of this.layers) {
       layer.geometry.destroy();
@@ -426,7 +541,11 @@ class Trails {
     for (const layer of this.layers) {
       layer.shader!.resources.uDrawing = nothing;
     }
-    for (const layer of [this.pictureLayer, this.coarseFadeLayer]) {
+    for (const layer of [
+      this.pictureLayer,
+      this.coarseFadeLayer,
+      this.unsettledLayer,
+    ]) {
       layer.shader!.resources.uKept = nothing;
     }
   }
@@ -437,6 +556,7 @@ class Trails {
       this.lossLayer,
       this.stepsLayer,
       this.coarseFadeLayer,
+      this.unsettledLayer,
     ];
   }
 
@@ -528,8 +648,17 @@ const isPlaying = (): boolean =>
 /** What the canvas of the editor shows, in place of what PixiJS would draw on it. */
 class Preview {
   private readonly trails: Trails;
+  private readonly changes: SceneChanges;
   /** How long this step has lasted. */
   private sinceStep = 0;
+  /** Steps that are over, but that the trails weren't told of, as they would change nothing that can be seen. */
+  private owedSteps = 0;
+  /** How long the scene has looked the same, and how often it was drawn meanwhile. */
+  private sinceChange = 0;
+  private drawings = 0;
+  private sinceDrawing = 0;
+  /** Whether the trails too stay as they are for now, so that the canvas can stay as it is. */
+  private isSettled = false;
   /** While it is there, the canvas shows it, and the trails of the preview wait. */
   private recording: Recording | null = null;
   private readonly screen = new Container();
@@ -538,7 +667,8 @@ class Preview {
 
   constructor(private readonly application: Application) {
     this.trails = new Trails(application);
-    const { ticker, renderer, stage } = application;
+    this.changes = new SceneChanges(application);
+    const { ticker, renderer, stage, canvas } = application;
     ticker.remove(application.render, application);
     // After everything that changes the scene, as it was with PixiJS.
     ticker.add(this.tick, this, UPDATE_PRIORITY.LOW);
@@ -546,6 +676,20 @@ class Preview {
     Object.defineProperty(renderer, "lastObjectRendered", {
       get: () => stage,
     });
+    // What the browser may have done to the canvas meanwhile can't be seen in the scene.
+    const wake = () => this.wake();
+    canvas.addEventListener("webglcontextrestored", wake);
+    document.addEventListener("visibilitychange", wake);
+    for (const event of ["pageshow", "focus", "resize"]) {
+      window.addEventListener(event, wake);
+    }
+  }
+
+  /** Draws the scene at every tick again, until it has looked the same for a while. */
+  private wake(): void {
+    this.sinceChange = this.drawings = 0;
+    this.isSettled = false;
+    this.trails.forgetQuestion();
   }
 
   /** Resolves when the scene is up to date with everything that was set before, and before the screen shows it. */
@@ -555,6 +699,7 @@ class Preview {
 
   clear(): void {
     this.trails.clear();
+    this.wake();
   }
 
   toCanvas(): HTMLCanvasElement {
@@ -572,6 +717,8 @@ class Preview {
         if (this.recording === recording) this.recording = null;
         endPictures();
         trails.destroy();
+        // The canvas still shows the recording.
+        this.wake();
       },
     );
     this.recording = recording;
@@ -586,12 +733,12 @@ class Preview {
 
   private step(elapsedMS: number): void {
     if (this.trails.isEmpty) {
-      this.sinceStep = 0;
+      this.sinceStep = this.owedSteps = 0;
     } else {
       this.sinceStep += elapsedMS;
       const steps = Math.floor((this.sinceStep + ROUNDING_MS) / STEP_MS);
       this.sinceStep -= steps * STEP_MS;
-      this.trails.endSteps(Math.min(steps, MOST_STEPS));
+      this.owedSteps += Math.min(steps, MOST_STEPS);
     }
     // The steps begin at the times that the frames of an export have, so that trails have the same places.
     // Not in the first one: a scene can be shorter than that.
@@ -599,8 +746,34 @@ class Preview {
       const step = Math.floor((elapsedTime() + ROUNDING_MS) / STEP_MS);
       this.sinceStep = elapsedTime() - step * STEP_MS;
     }
-    this.trails.draw();
+    const drawsScene = this.needsScene(elapsedMS);
+    if (!drawsScene) {
+      this.isSettled = this.trails.readAnswer() ?? this.isSettled;
+      if (this.isSettled && this.owedSteps < STEPS_AHEAD) return;
+      // Between two steps it is the same picture.
+      if (this.owedSteps === 0) return;
+    }
+    this.trails.endSteps(this.owedSteps);
+    this.owedSteps = 0;
+    if (drawsScene) this.trails.draw();
+    else this.trails.drawSame();
     this.show(this.trails, selectionFrames());
+    if (!this.isAwake && !this.trails.isAsking) this.trails.askIfSettled();
+  }
+
+  private get isAwake(): boolean {
+    return this.sinceChange < AWAKE_MS || this.drawings < AWAKE_DRAWINGS;
+  }
+
+  /** If in doubt it does: a preview that stands still when it shouldn't is worse than one that draws too often. */
+  private needsScene(elapsedMS: number): boolean {
+    this.sinceChange += elapsedMS;
+    this.sinceDrawing += elapsedMS;
+    if (this.changes.check() || this.trails.isEmpty) this.wake();
+    if (!this.isAwake && this.sinceDrawing < LOOK_AGAIN_MS) return false;
+    this.drawings++;
+    this.sinceDrawing = 0;
+    return true;
   }
 
   private show(trails: Trails, selected: Graphics[] = []): void {
