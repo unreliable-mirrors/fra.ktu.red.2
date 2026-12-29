@@ -413,6 +413,29 @@ describe("working", () => {
     }
   });
 
+  inEditor("each other value of Edges shows, and can be undone (#132)", async (editor) => {
+    const scene = parse("shader_edges");
+    // On nothing, the smooth sides of the lines build up while they are shown.
+    scene.shaders[0].background = "colour";
+    const seen = await show(editor, scene);
+
+    await editor.page.click("shaders-panel shader-item .title");
+    const change = async (field: string, value: string | number, set: () => Promise<unknown>) => {
+      await set();
+      await editor.frames();
+      expect((await editor.save()).scene.shaders[0][field]).toBe(value);
+      expect((await editor.preview()).differs(seen)).toBeGreaterThan(SAME);
+      await editor.click("Undo");
+      await editor.frames();
+      expect((await editor.preview()).differs(seen)).toBeLessThan(SAME);
+      expect((await editor.save()).scene.shaders[0]).toEqual(scene.shaders[0]);
+    };
+    for (const [field, value] of Object.entries({ threshold: 0.9, smoothing: 12, thickness: 8 })) {
+      await change(field, value, () => editor.set("shaders-panel", field, String(value)));
+    }
+    await change("background", "picture", () => editor.click("picture", "shaders-panel"));
+  });
+
   // The picture arrives when its layer is gone.
   inEditor("New File while a picture is still loading", async (editor) => {
     const newFileAsSoonAsOpened = editor.page.evaluate(

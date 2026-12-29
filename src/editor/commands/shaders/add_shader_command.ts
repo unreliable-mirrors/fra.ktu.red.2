@@ -12,6 +12,7 @@ import {
   DatamoshShader,
   DripShader,
   DropShadowShader,
+  EdgesShader,
   FeedbackShader,
   DataStore,
   DisplayLayerState,
@@ -173,6 +174,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "drip":
           shaderState = DripShader.getDefaultState("editorScene");
+          break;
+        case "edges":
+          shaderState = EdgesShader.getDefaultState("editorScene");
           break;
         case "feedback":
           shaderState = FeedbackShader.getDefaultState("editorScene");
