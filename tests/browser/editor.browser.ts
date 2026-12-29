@@ -480,6 +480,28 @@ describe("working", () => {
     }
   });
 
+  inEditor("an Engraving is drawn on a layer and on the scene, and other values are saved, opened and undone (#133)", async (editor) => {
+    const scene = parse("shader_engraving");
+    const seen = await show(editor, scene);
+    await editor.page.click("shaders-panel shader-item .title");
+    const numbers = { spacing: 12, angle: -70, curve: -1.5, contrast: 3, crossThreshold: 0.2 };
+    for (const [field, value] of Object.entries(numbers)) {
+      await editor.set("shaders-panel", field, String(value));
+      await editor.frames();
+      const { scene: changed } = await editor.save();
+      expect(changed.shaders[0][field]).toBe(value);
+      const drawn = await editor.preview();
+      expect((await show(editor, changed)).differs(drawn)).toBeLessThan(SAME);
+      await show(editor, scene);
+      await editor.page.click("shaders-panel shader-item .title");
+      await editor.set("shaders-panel", field, String(value));
+      await editor.click("Undo");
+      await editor.frames();
+      expect((await editor.preview()).differs(seen)).toBeLessThan(SAME);
+      expect((await editor.save()).scene.shaders[0]).toEqual(scene.shaders[0]);
+    }
+  });
+
   // The picture arrives when its layer is gone.
   inEditor("New File while a picture is still loading", async (editor) => {
     const newFileAsSoonAsOpened = editor.page.evaluate(

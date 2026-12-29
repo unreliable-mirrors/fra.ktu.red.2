@@ -19,6 +19,7 @@ import { DATAMOSH_SHADER_SETTINGS } from "./shaders/datamosh_shader_settings";
 import { DRIP_SHADER_SETTINGS } from "./shaders/drip_shader_settings";
 import { DROP_SHADOW_SHADER_SETTINGS } from "./shaders/drop_shadow_shader_settings";
 import { EDGES_SHADER_SETTINGS } from "./shaders/edges_shader_settings";
+import { ENGRAVING_SHADER_SETTINGS } from "./shaders/engraving_shader_settings";
 import { FEEDBACK_SHADER_SETTINGS } from "./shaders/feedback_shader_settings";
 import { HALFTONE_SHADER_SETTINGS } from "./shaders/halftone_shader_settings";
 import { HLINES_SHADER_SETTINGS } from "./shaders/hlines_shader_settings";
@@ -114,6 +115,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   datamosh: DATAMOSH_SHADER_SETTINGS,
   feedback: FEEDBACK_SHADER_SETTINGS,
   edges: EDGES_SHADER_SETTINGS,
+  engraving: ENGRAVING_SHADER_SETTINGS,
   recolour: RECOLOUR_SHADER_SETTINGS,
   dual_recolour: DUAL_RECOLOUR_SHADER_SETTINGS,
   palette_recolour: PALETTE_RECOLOUR_SHADER_SETTINGS,

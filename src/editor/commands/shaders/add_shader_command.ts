@@ -13,6 +13,7 @@ import {
   DripShader,
   DropShadowShader,
   EdgesShader,
+  EngravingShader,
   FeedbackShader,
   DataStore,
   DisplayLayerState,
@@ -181,6 +182,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "feedback":
           shaderState = FeedbackShader.getDefaultState("editorScene");
+          break;
+        case "engraving":
+          shaderState = EngravingShader.getDefaultState("editorScene");
           break;
         case "outer_glow":
           shaderState = OuterGlowShader.getDefaultState("editorScene");
