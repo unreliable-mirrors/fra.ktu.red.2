@@ -436,6 +436,50 @@ describe("working", () => {
     await change("background", "picture", () => editor.click("picture", "shaders-panel"));
   });
 
+  inEditorAlone("a Xerox has the same dirt in the preview, a sequence and a video, and other values can be undone (#135)", async (editor) => {
+    const scene = { ...parse("shader_xerox"), duration: 1 };
+    // Six turns of five frames each.
+    scene.shaders = [{ ...scene.shaders[0], newDirt: 6, dirt: 2, drag: 1 }];
+    scene.layers.at(-1).shaders = [];
+    const seen = await show(editor, scene);
+    const sequence = await editor.exportSequence();
+    expect(sequence).toHaveLength(30);
+    expect(sequence[0]!.differs(seen)).toBeLessThan(SAME);
+    expect(sequence[4]!.differs(sequence[0]!)).toBe(0);
+    expect(sequence[14]!.differs(sequence[10]!)).toBe(0);
+    for (const frame of [5, 10, 15, 20, 25]) {
+      expect(sequence[frame]!.differs(sequence[frame - 1]!)).toBeGreaterThan(0.02);
+    }
+
+    // Its colours are rounded, but it is nearest to the frames of the same turn.
+    const distance = (a: Picture, b: Picture) => {
+      let sum = 0;
+      for (let y = 0; y < a.height; y++) {
+        for (let x = 0; x < a.width; x++) {
+          sum += Math.abs(a.at(x, y)[1]! - b.at(x, y)[1]!);
+        }
+      }
+      return sum;
+    };
+    const frames = [2, 12, 27];
+    const video = await editor.exportVideo(...frames.map(during));
+    video.forEach((picture, i) => {
+      const distances = [2, 7, 12, 17, 22, 27].map((frame) => distance(picture, sequence[frame]!));
+      expect(distances.indexOf(Math.min(...distances))).toBe(Math.floor(frames[i]! / 5));
+    });
+
+    await editor.page.click("shaders-panel shader-item .title");
+    for (const [field, value] of Object.entries({ generations: 2.5, exposure: 0.7, drag: 0, toner: 1, dirt: 0, newDirt: 0 })) {
+      await editor.set("shaders-panel", field, String(value));
+      await editor.frames();
+      expect((await editor.save()).scene.shaders[0][field]).toBe(value);
+      await editor.click("Undo");
+      await editor.frames();
+      expect((await editor.preview()).differs(seen)).toBeLessThan(SAME);
+      expect((await editor.save()).scene.shaders[0]).toEqual(scene.shaders[0]);
+    }
+  });
+
   // The picture arrives when its layer is gone.
   inEditor("New File while a picture is still loading", async (editor) => {
     const newFileAsSoonAsOpened = editor.page.evaluate(

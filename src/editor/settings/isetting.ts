@@ -50,6 +50,7 @@ import { SCRAMBLE_SHADER_SETTINGS } from "./shaders/scramble_shader_settings";
 import { STROBE_SHADER_SETTINGS } from "./shaders/strobe_shader_settings";
 import { VHS_SHADER_SETTINGS } from "./shaders/vhs_shader_settings";
 import { VLINES_SHADER_SETTINGS } from "./shaders/vlines_shader_settings";
+import { XEROX_SHADER_SETTINGS } from "./shaders/xerox_shader_settings";
 
 export interface ISetting {
   field: string;
@@ -104,6 +105,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   onion_skin: ONION_SKIN_SHADER_SETTINGS,
   strobe: STROBE_SHADER_SETTINGS,
   vhs: VHS_SHADER_SETTINGS,
+  xerox: XEROX_SHADER_SETTINGS,
   antialias: ANTIALIAS_SHADER_SETTINGS,
   movement_extraction: MOVEMENT_EXTRACTION_SHADER_SETTINGS,
   rgblend: RGBLEND_SHADER_SETTINGS,

@@ -47,6 +47,7 @@ import {
   ShaderLayerState,
   VhsShader,
   VLinesShader,
+  XeroxShader,
 } from "fra.ktu.red-component";
 import { ICommand } from "../icommand";
 import { touchThingsById } from "../../helpers/active_helper";
@@ -186,6 +187,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "vhs":
           shaderState = VhsShader.getDefaultState("editorScene");
+          break;
+        case "xerox":
+          shaderState = XeroxShader.getDefaultState("editorScene");
           break;
         case "recolour":
           shaderState = RecolourShader.getDefaultState("editorScene");
