@@ -255,7 +255,10 @@ class GenericInput extends KTUComponent {
       case "layer":
         return (
           <span>
-            <LayerHintComponent layerId={(state as any)[this.setting.field]} />
+            <LayerHintComponent
+              layerId={(state as any)[this.setting.field]}
+              noLayer={this.setting.noLayer}
+            />
             <BindLayerButtonComponent
               state={state}
               setting={this.setting}

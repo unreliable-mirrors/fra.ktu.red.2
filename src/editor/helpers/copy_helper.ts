@@ -57,11 +57,12 @@ export const copyLayer = (layer: DisplayLayerState): DisplayLayerState => {
   };
   for (const shader of copy.shaders) {
     shader.id = newId(used);
-    // A mask or an RGBlend keeps pointing at another layer, but one that uses its own layer uses the copy.
+    // A mask, an RGBlend or a Datamosh keeps pointing at another layer, but one that uses its own layer uses the copy.
     const reader = shader as {
       baseLayerId?: number;
       maskLayerId?: number;
       blendLayerId?: number;
+      movementLayerId?: number;
     };
     if (reader.baseLayerId === layer.id) {
       reader.baseLayerId = copy.id;
@@ -71,6 +72,9 @@ export const copyLayer = (layer: DisplayLayerState): DisplayLayerState => {
     }
     if (reader.blendLayerId === layer.id) {
       reader.blendLayerId = copy.id;
+    }
+    if (reader.movementLayerId === layer.id) {
+      reader.movementLayerId = copy.id;
     }
   }
   return copy;

@@ -5,10 +5,12 @@ import { ActivateThingCommand } from "../../../../commands/activate_thing_comman
 
 class LayerHint extends KTUComponent {
   layerId: number | null;
+  noLayer: string;
 
-  constructor(layerId: number | null) {
+  constructor(layerId: number | null, noLayer = "No Layer") {
     super();
     this.layerId = layerId;
+    this.noLayer = noLayer;
   }
 
   render(): Element {
@@ -16,21 +18,21 @@ class LayerHint extends KTUComponent {
     const layerName = layers.find((layer) => layer.id === this.layerId)?.name;
     return (
       <span onclick={() => this.handleClick()}>
-        {layerName ?? "No Layer"}
+        {layerName ?? this.noLayer}
       </span>
     );
   }
 
   handleClick() {
-    if (this.layerId === null) {
+    if (this.layerId == null) {
       return;
     }
     executeCommand(new ActivateThingCommand(this.layerId!));
   }
 }
 
-export function LayerHintComponent(props: { layerId: number | null }): Element {
-  return new LayerHint(props.layerId);
+export function LayerHintComponent(props: { layerId: number | null; noLayer?: string }): Element {
+  return new LayerHint(props.layerId, props.noLayer);
 }
 
 customElements.define("layer-hint", LayerHint);

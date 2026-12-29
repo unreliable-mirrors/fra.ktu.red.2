@@ -36,7 +36,7 @@ try {
     if (!missing(name)) continue;
     const editor = await withPicture(name);
     // The field for the other layer, of those that read one.
-    const other = { mask_to: "baseLayerId", mask_from: "maskLayerId", rgblend: "blendLayerId" }[shader as string];
+    const other = { mask_to: "baseLayerId", mask_from: "maskLayerId", rgblend: "blendLayerId", datamosh: "movementLayerId" }[shader as string];
     if (other) await editor.pastePicture(40, 30);
     await editor.click(shader, "layers-panel");
     if (other) await editor.choose("layers-panel", other, "video_1");

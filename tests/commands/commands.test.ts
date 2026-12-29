@@ -500,6 +500,17 @@ describe("a copy is independent of its original", () => {
     expect(self.blendLayerId).toBe(2);
   });
 
+  test("DuplicateLayerCommand: a Datamosh keeps its layer, unless that is the copied one or itself", () => {
+    const [other, self, none] = scene().layers[1].shaders as any[];
+    other.movementLayerId = 3;
+    self.movementLayerId = 2;
+    executeCommand(new DuplicateLayerCommand(2));
+    const copy = scene().layers[2];
+    expect(copy.shaders.map((shader: any) => shader.movementLayerId)).toEqual([3, copy.id, undefined]);
+    expect(self.movementLayerId).toBe(2);
+    expect(none.movementLayerId).toBeUndefined();
+  });
+
   test("DuplicateModulatorCommand: two copies have two names, for the signals", () => {
     executeCommand(new DuplicateModulatorCommand(31));
     executeCommand(new DuplicateModulatorCommand(31));

@@ -23,7 +23,7 @@ class BindLayerButton extends KTUComponent {
           this.selectLayer(e);
         }}
       >
-        <option value="">No Layer</option>
+        <option value="">{this.setting.noLayer ?? "No Layer"}</option>
         {DataStore.getInstance()
           .getStore("editorScene.layers")
           .map((layer: LayerState) => {

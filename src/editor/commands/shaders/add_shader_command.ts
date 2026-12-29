@@ -9,6 +9,7 @@ import {
   BnwShader,
   ChromaShader,
   CrossesShader,
+  DatamoshShader,
   DripShader,
   DropShadowShader,
   DataStore,
@@ -165,6 +166,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "kaleidoscope":
           shaderState = KaleidoscopeShader.getDefaultState("editorScene");
+          break;
+        case "datamosh":
+          shaderState = DatamoshShader.getDefaultState("editorScene");
           break;
         case "drip":
           shaderState = DripShader.getDefaultState("editorScene");

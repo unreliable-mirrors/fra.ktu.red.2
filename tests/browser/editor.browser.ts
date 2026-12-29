@@ -2247,6 +2247,57 @@ describe("trails (#59)", () => {
     await editor.pass(1000, 60);
     expect((await editor.preview()).differs(sequence[30]!)).toBe(0);
   });
+
+  inEditorAlone("Datamosh drags the same in the preview and in every export, and nothing at first (#129)", async (editor) => {
+    const scene = { ...(await plain(editor, "red", { scale: 0.15, signaledFields: { panX: "scene.elapsedRatio" } })), trailFade: 1 };
+    const datamosh = parse("shader_datamosh").shaders[0];
+    // It never heals, so what is dragged twice as far as the shape moves stays there.
+    scene.layers[0].shaders = [{ ...datamosh, id: 91, movementLayerId: undefined, strength: 2, healing: 0 }];
+    await show(editor, scene);
+    const sequence = await editor.exportSequence();
+    const width = (picture: Picture) => Array.from({ length: 96 }, (_, x) => picture.at(x, 64)[0]!).filter((red) => red > 128).length;
+    // The shape is 19 pixels wide, and at the start half of it is outside.
+    expect(width(sequence[0]!)).toBeWithin(8, 12);
+    expect(width(sequence[15]!)).toBeGreaterThan(25);
+    expect((await editor.exportSequence()).map((picture, i) => picture.differs(sequence[i]!))).toEqual(sequence.map(() => 0));
+
+    for (let i = 0; i < 15; i++) {
+      await editor.page.click("#skip-next");
+      await editor.frames();
+    }
+    await editor.frames(5);
+    const before = await editor.preview();
+    expect(before.differs(sequence[15]!)).toBe(0);
+    const { pictures } = await editor.exportGif();
+    expect(width(pictures[2]!)).toBeWithin(width(sequence[32]!) - 3, width(sequence[32]!) + 4);
+    const [encoded] = await editor.exportVideo(during(15));
+    expect(width(encoded!)).toBeWithin(width(sequence[15]!) - 3, width(sequence[15]!) + 4);
+    expect((await editor.preview()).differs(before)).toBe(0);
+
+    await editor.stopPlayback();
+    await editor.takeOverClock();
+    await editor.page.click("#play-pause");
+    await editor.pass(1000, 60);
+    expect((await editor.preview()).differs(sequence[30]!)).toBe(0);
+  });
+
+  inEditor("Datamosh takes the movement of another layer or of its own picture, and that can be undone (#129)", async (editor) => {
+    const scene = await plain(editor, "red", { scale: 0.15 });
+    scene.layers.push({ ...scene.layers[0], id: 92, name: "mover", shaders: [] });
+    scene.shaders = [{ ...parse("shader_datamosh").shaders[0], id: 91, movementLayerId: undefined }];
+    await show(editor, scene);
+    const chosen = async () => (await editor.save()).scene.shaders[0]!.movementLayerId ?? null;
+    await editor.page.click("shaders-panel shader-item .title");
+    const label = "movementLayerId";
+    await editor.choose("shaders-panel", label, "mover");
+    expect(await chosen()).toBe(92);
+    await editor.click("Undo");
+    expect(await chosen()).toBeNull();
+    await editor.choose("shaders-panel", label, "mover");
+    expect(await chosen()).toBe(92);
+    await editor.choose("shaders-panel", label, "Itself");
+    expect(await chosen()).toBeNull();
+  });
 });
 
 describe("trails under a background with alpha (#90)", () => {
