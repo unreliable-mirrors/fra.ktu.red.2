@@ -56,6 +56,7 @@ const STILL_SHADERS: ReadonlySet<ShaderType> = new Set<ShaderType>([
   "outer_glow",
   "drip",
   "edges",
+  "engraving",
 ]);
 
 /** The same, but the scene's time counts too, or what they remember of earlier times. While it stands still, so do they. */
