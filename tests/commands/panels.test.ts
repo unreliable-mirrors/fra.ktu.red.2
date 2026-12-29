@@ -197,6 +197,42 @@ describe("the number fields of a shader", () => {
   });
 });
 
+describe("the size of an Anaglyph (#116)", () => {
+  let ui: Element;
+  beforeEach(() => {
+    resetScene();
+    ui = EditorUIComponent({});
+    document.body.appendChild(ui);
+    executeCommand(new AddShaderCommand("anaglyph"));
+  });
+  afterEach(() => ui.remove());
+
+  const anaglyph = () => store.getStore("editorScene.shaders").find((shader: any) => shader.type === "anaglyph");
+  const input = (field: string) =>
+    [...ui.querySelectorAll<HTMLInputElement & { setting?: any }>(".active .settings generic-input")]
+      .find((item) => item.setting.field === field)!
+      .querySelector("input")!;
+
+  test("can be below 0, and undo puts it back", () => {
+    const size = input("pixelSize");
+    expect(Number(size.min)).toBeLessThan(0);
+    size.value = "-10";
+    size.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(anaglyph().pixelSize).toBe(-10);
+    undoCommand();
+    expect(anaglyph().pixelSize).toBe(10);
+  });
+
+  test("dry/wet has alpha too, as the copies are where the picture is transparent", () => {
+    for (const field of ["redDryWet", "greenDryWet", "blueDryWet", "alphaDryWet"]) {
+      const amount = input(field);
+      amount.value = "0";
+      amount.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(anaglyph()[field]).toBe(0);
+    }
+  });
+});
+
 describe("the steps and flat colours of a Bichromatic Split that lacks them (#22)", () => {
   let ui: Element;
   let before: any;
