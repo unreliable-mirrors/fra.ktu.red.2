@@ -1053,8 +1053,8 @@ describe("a picture from a camera layer (#26)", () => {
     await editor.click("Undo");
     expect(await editor.layers()).toHaveLength(2);
     expect((await editor.save()).scene).toEqual(completed(withCamera(settings)));
-    await editor.frames(4);
-    expect((await editor.preview()).differs(picture)).toBeGreaterThan(0.01);
+    // The camera is seen again. How soon it has moved on by so much depends on the computer.
+    while ((await editor.preview()).differs(picture) <= 0.01) await editor.frames();
     await editor.click("Redo");
     expect((await editor.save()).scene).toEqual(scene);
 
