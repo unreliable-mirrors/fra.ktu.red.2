@@ -42,6 +42,7 @@ import {
   ScrambleShader,
   StrobeShader,
   ShaderLayerState,
+  VhsShader,
   VLinesShader,
 } from "fra.ktu.red-component";
 import { ICommand } from "../icommand";
@@ -170,6 +171,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "outer_glow":
           shaderState = OuterGlowShader.getDefaultState("editorScene");
+          break;
+        case "vhs":
+          shaderState = VhsShader.getDefaultState("editorScene");
           break;
         case "recolour":
           shaderState = RecolourShader.getDefaultState("editorScene");

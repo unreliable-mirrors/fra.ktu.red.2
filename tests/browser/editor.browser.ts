@@ -372,6 +372,47 @@ describe("working", () => {
     }
   });
 
+  // The noise is another one in each frame, so a frame at any other time differs a lot.
+  inEditorAlone("a VHS is the same in the frames of the preview, a sequence and a video, and other values can be undone (#130)", async (editor) => {
+    const scene = { ...parse("shader_vhs"), duration: 1 };
+    const seen = await show(editor, scene);
+    const sequence = await editor.exportSequence();
+    expect(sequence).toHaveLength(30);
+    expect(sequence[0]!.differs(seen)).toBeLessThan(SAME);
+    for (const frame of [1, 7, 15, 29]) {
+      expect(sequence[frame]!.differs(sequence[frame - 1]!)).toBeGreaterThan(0.1);
+    }
+
+    // Its colours are rounded and in blocks, but its noise is that of the same frame and no other.
+    const distance = (a: Picture, b: Picture) => {
+      let sum = 0;
+      for (let y = 0; y < a.height; y++) {
+        for (let x = 0; x < a.width; x++) {
+          const [first, second] = [a.at(x, y), b.at(x, y)];
+          sum += Math.abs(first[1]! - second[1]!);
+        }
+      }
+      return sum;
+    };
+    const frames = [0, 7, 15, 29];
+    const video = await editor.exportVideo(...frames.map(during));
+    video.forEach((picture, i) => {
+      const distances = sequence.map((other) => distance(picture, other));
+      expect(distances.indexOf(Math.min(...distances))).toBe(frames[i]!);
+    });
+
+    await editor.page.click("shaders-panel shader-item .title");
+    for (const [field, value] of Object.entries({ colourBleed: 2, wobble: 0, trackingSize: 0, trackingSpeed: -1.5, noise: 0, softness: 0 })) {
+      await editor.set("shaders-panel", field, String(value));
+      await editor.frames();
+      expect((await editor.save()).scene.shaders[0][field]).toBe(value);
+      await editor.click("Undo");
+      await editor.frames();
+      expect((await editor.preview()).differs(seen)).toBeLessThan(SAME);
+      expect((await editor.save()).scene.shaders[0]).toEqual(scene.shaders[0]);
+    }
+  });
+
   // The picture arrives when its layer is gone.
   inEditor("New File while a picture is still loading", async (editor) => {
     const newFileAsSoonAsOpened = editor.page.evaluate(
