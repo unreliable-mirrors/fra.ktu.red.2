@@ -2440,6 +2440,61 @@ describe("trails (#59)", () => {
       await editor.pass(1, 1);
     }
   });
+
+  inEditorAlone("Time Slice shows the same in the preview and in every export, begins afresh in each, and can be undone (#134)", async (editor) => {
+    const scene = { ...(await plain(editor, "red", { scale: 0.15, signaledFields: { panX: "scene.elapsedRatio" } })), trailFade: 1 };
+    const timeSlice = parse("shader_time_slice").shaders[0];
+    // Two halves: the upper one shows now, and the lower one 20 steps ago.
+    scene.shaders = [{ ...timeSlice, id: 91, length: 20, sliceSize: 64 }];
+    await show(editor, scene);
+    const sequence = await editor.exportSequence();
+    // At step 10 the shape is at 29, and at step 30 at 87.
+    const levels = (picture: Picture) => [[29, 60], [29, 68], [87, 60], [87, 68]].map(([x, y]) => picture.at(x!, y!)[0]!);
+    const isNear = (seen: number[], wanted: number[]) =>
+      seen.forEach((level, i) => expect(Math.abs(level - wanted[i]!)).toBeLessThanOrEqual(8));
+    expect(levels(sequence[10]!)).toEqual([255, 0, 0, 0]);
+    expect(levels(sequence[30]!)).toEqual([0, 255, 255, 0]);
+    expect((await editor.exportSequence()).map((picture, i) => picture.differs(sequence[i]!))).toEqual(sequence.map(() => 0));
+
+    for (let i = 0; i < 15; i++) {
+      await editor.page.click("#skip-next");
+      await editor.frames();
+    }
+    // Time stands still, and nothing goes on.
+    await editor.frames(5);
+    const before = await editor.preview();
+    expect(before.differs(sequence[15]!)).toBe(0);
+    const { pictures } = await editor.exportGif();
+    isNear(levels(pictures[2]!), levels(sequence[32]!));
+    const [encoded] = await editor.exportVideo(during(30));
+    isNear(levels(encoded!), levels(sequence[30]!));
+    expect((await editor.preview()).differs(before)).toBe(0);
+
+    await editor.page.click("shaders-panel shader-item .title");
+    await editor.set("shaders-panel", "length", "0");
+    await editor.frames();
+    expect((await editor.preview()).differs(before)).toBeGreaterThan(0.005);
+    await editor.click("Undo");
+    await editor.frames();
+    expect((await editor.preview()).differs(before)).toBe(0);
+    await editor.click("brightness", "shaders-panel");
+    expect((await editor.save()).scene.shaders[0]!.delayBy).toBe("brightness");
+    await editor.click("Undo");
+    await editor.frames();
+    expect((await editor.preview()).differs(before)).toBe(0);
+    expect((await editor.save()).scene.shaders).toEqual(scene.shaders);
+
+    // The steps are as long however often it is drawn.
+    await editor.stopPlayback();
+    await editor.takeOverClock();
+    for (const framesPerSecond of [60, 15]) {
+      await editor.page.click("#play-pause");
+      await editor.pass(1000, framesPerSecond);
+      expect((await editor.preview()).differs(sequence[30]!)).toBe(0);
+      await editor.page.click("#stop");
+      await editor.pass(1, 1);
+    }
+  });
 });
 
 describe("trails under a background with alpha (#90)", () => {

@@ -51,6 +51,7 @@ import { SCRAMBLE_SHADER_SETTINGS } from "./shaders/scramble_shader_settings";
 import { STROBE_SHADER_SETTINGS } from "./shaders/strobe_shader_settings";
 import { VHS_SHADER_SETTINGS } from "./shaders/vhs_shader_settings";
 import { VLINES_SHADER_SETTINGS } from "./shaders/vlines_shader_settings";
+import { TIME_SLICE_SHADER_SETTINGS } from "./shaders/time_slice_shader_settings";
 import { XEROX_SHADER_SETTINGS } from "./shaders/xerox_shader_settings";
 
 export interface ISetting {
@@ -114,6 +115,7 @@ export const SHADER_SETTINGS: { [key: string]: ISetting[] } = {
   drip: DRIP_SHADER_SETTINGS,
   datamosh: DATAMOSH_SHADER_SETTINGS,
   feedback: FEEDBACK_SHADER_SETTINGS,
+  time_slice: TIME_SLICE_SHADER_SETTINGS,
   edges: EDGES_SHADER_SETTINGS,
   engraving: ENGRAVING_SHADER_SETTINGS,
   recolour: RECOLOUR_SHADER_SETTINGS,

@@ -48,6 +48,7 @@ import {
   ShaderLayerState,
   VhsShader,
   VLinesShader,
+  TimeSliceShader,
   XeroxShader,
 } from "fra.ktu.red-component";
 import { ICommand } from "../icommand";
@@ -191,6 +192,9 @@ export class AddShaderCommand implements ICommand {
           break;
         case "vhs":
           shaderState = VhsShader.getDefaultState("editorScene");
+          break;
+        case "time_slice":
+          shaderState = TimeSliceShader.getDefaultState("editorScene");
           break;
         case "xerox":
           shaderState = XeroxShader.getDefaultState("editorScene");
